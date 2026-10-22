@@ -156,6 +156,8 @@ class ManagementApiTest extends TestCase
             'position_x' => 20,
             'position_y' => 30,
         ])->assertCreated()->assertJsonPath('data.rotation', 90)->json('data');
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{64}$/', $table['qr_token']);
+        $this->assertTrue($table['qr_enabled']);
 
         $this->deleteJson('/api/v1/areas/'.$outdoor['id'])->assertStatus(409);
 

@@ -7,15 +7,79 @@
 }
 
 :root {
+  /* App palette */
+  --green-25: #f8fbf6;
+  --green-50: #f0f6ee;
+  --green-100: #e3efe1;
+  --green-200: #cfe2cd;
+  --green-300: #a7c9ab;
+  --green-500: #4a9663;
+  --green-600: #2f7a4a;
+  --green-700: #25613b;
+  --green-800: #1d4a2f;
+  --ink: #1f3527;
+  --text: #2f4636;
+  --text-muted: #6a7f6e;
+  --text-subtle: #8d9d90;
+  --line: #e2eadf;
+  --line-soft: #edf2ea;
+  --line-strong: #d6e1d3;
+  --canvas: #f5f8f3;
+  --danger-text: #b14c39;
+  --danger-soft: #fcefea;
+  --danger-line: #f0d0c6;
+  --warning-text: #9a6420;
+  --warning-soft: #fff3df;
+  --info-text: #386da2;
+  --info-soft: #e7effb;
+  --wood: #efc78c;
+  --wood-line: #d6a86d;
+  --wood-ink: #654829;
+  --wood-mark: #9a6432;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --shadow-sm: 0 1px 2px #1f3d2a0a, 0 4px 14px #1f3d2a08;
+  --shadow-md: 0 12px 30px #1f3d2a14;
+  --ring: 0 0 0 3px #4a966340;
+
+  /* HeroUI theme, matched to the app palette */
+  --accent: var(--green-600);
+  --accent-foreground: #fff;
+  --focus: var(--green-500);
+  --background: var(--canvas);
+  --foreground: var(--ink);
+  --surface: #fff;
+  --surface-secondary: var(--green-50);
+  --surface-tertiary: var(--green-100);
+  --overlay: #fff;
+  --muted: var(--text-muted);
+  --default: var(--green-50);
+  --default-foreground: var(--green-800);
+  --border: var(--line);
+  --separator: var(--line-soft);
+  --success: var(--green-500);
+  --danger: #c4513d;
+  --field-background: #fff;
+  --field-border: var(--line-strong);
+  --field-border-width: 1px;
+  --backdrop: rgba(16, 36, 24, 0.45);
+
   font-family: var(--font-sans);
-  color: #243027;
-  background: #f7f8f4;
+  color: var(--ink);
+  background: var(--canvas);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; font-family: inherit; }
+body { margin: 0; min-width: 320px; font-family: inherit; background: var(--canvas); }
 button, input, select, textarea { font-family: inherit; }
 button { cursor: pointer; }
+::selection { background: var(--green-200); color: var(--ink); }
+
+@layer base {
+  :where(button, a, [role='button']):focus-visible { outline: none; box-shadow: var(--ring); }
+}

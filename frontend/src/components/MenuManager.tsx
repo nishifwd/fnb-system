@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Button, Switch } from '@heroui/react'
 import { api, defaultDrinkOptions, type DrinkOptions, type DrinkSize, type MenuCategory, type MenuItem } from '../api'
 
@@ -10,6 +10,7 @@ type Props = {
 }
 
 export function MenuManager({ categories, items, currency, onChanged }: Props) {
+  const imageInputRef = useRef<HTMLInputElement>(null)
   const [categoryId, setCategoryId] = useState<number | null>(null)
   const [categoryName, setCategoryName] = useState('')
   const [categoryActive, setCategoryActive] = useState(true)
@@ -17,6 +18,8 @@ export function MenuManager({ categories, items, currency, onChanged }: Props) {
   const [itemCategoryId, setItemCategoryId] = useState('')
   const [itemName, setItemName] = useState('')
   const [itemDescription, setItemDescription] = useState('')
+  const [itemImageUrl, setItemImageUrl] = useState<string | null>(null)
+  const [itemImageFile, setItemImageFile] = useState<File | null>(null)
   const [itemPrice, setItemPrice] = useState('')
   const [itemAvailable, setItemAvailable] = useState(true)
   const [itemIsDrink, setItemIsDrink] = useState(false)
@@ -36,6 +39,9 @@ export function MenuManager({ categories, items, currency, onChanged }: Props) {
     setItemCategoryId('')
     setItemName('')
     setItemDescription('')
+    setItemImageUrl(null)
+    setItemImageFile(null)
+    if (imageInputRef.current) imageInputRef.current.value = ''
     setItemPrice('')
     setItemAvailable(true)
     setItemIsDrink(false)
@@ -55,6 +61,9 @@ export function MenuManager({ categories, items, currency, onChanged }: Props) {
     setItemCategoryId(String(item.menu_category_id))
     setItemName(item.name)
     setItemDescription(item.description ?? '')
+    setItemImageUrl(item.image_url)
+    setItemImageFile(null)
+    if (imageInputRef.current) imageInputRef.current.value = ''
     setItemPrice(item.price)
     setItemAvailable(item.is_available)
     setItemIsDrink(item.is_drink)
@@ -88,8 +97,9 @@ export function MenuManager({ categories, items, currency, onChanged }: Props) {
     setBusy(true)
     setError('')
     setMessage('')
+    let itemSaved = false
     try {
-      await api.saveItem({
+      const saved = await api.saveItem({
         menu_category_id: Number(itemCategoryId),
         name: itemName.trim(),
         description: itemDescription.trim() || null,
@@ -98,14 +108,37 @@ export function MenuManager({ categories, items, currency, onChanged }: Props) {
         is_drink: itemIsDrink,
         drink_options: itemIsDrink ? drinkOptions : null,
       }, itemId ?? undefined)
+      itemSaved = true
+      setItemId(saved.id)
+      if (itemImageFile) {
+        const withImage = await api.uploadItemImage(saved.id, itemImageFile)
+        setItemImageUrl(withImage.image_url)
+        setItemImageFile(null)
+        if (imageInputRef.current) imageInputRef.current.value = ''
+      }
       await onChanged()
       resetItem()
       setMessage('Menu item saved.')
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not save menu item.')
+      const detail = caught instanceof Error ? caught.message : 'Please try again.'
+      setError(itemSaved ? `Menu item saved, but the photo or list could not update. ${detail}` : detail)
     } finally {
       setBusy(false)
     }
+  }
+
+  async function removeItemImage() {
+    if (itemId === null) return
+    setBusy(true)
+    setError('')
+    try {
+      await api.removeItemImage(itemId)
+      setItemImageUrl(null)
+      await onChanged()
+      setMessage('Menu image removed.')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not remove menu image.')
+    } finally { setBusy(false) }
   }
 
   async function removeCategory(category: MenuCategory) {
@@ -202,6 +235,10 @@ export function MenuManager({ categories, items, currency, onChanged }: Props) {
               <label className="field field-wide">Description
                 <input value={itemDescription} onChange={(event) => setItemDescription(event.target.value)} maxLength={2000} placeholder="Optional" />
               </label>
+              <label className="field field-wide">Menu photo (optional, PNG, JPG, or WebP; up to 2 MB)
+                <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setItemImageFile(event.target.files?.[0] ?? null)} />
+              </label>
+              {itemImageUrl && <div className="field-wide menu-image-preview"><img src={itemImageUrl} alt={`Current photo for ${itemName}`} /><Button type="button" variant="secondary" isDisabled={busy} onPress={() => void removeItemImage()}>Remove photo</Button></div>}
               <label className="field">Price ({currency})
                 <input type="number" min="0" max="99999999.99" step="0.01" value={itemPrice} onChange={(event) => setItemPrice(event.target.value)} required placeholder="0.00" />
               </label>
@@ -237,7 +274,8 @@ export function MenuManager({ categories, items, currency, onChanged }: Props) {
                 </div>
                 <div className="list-stack">
                   {categoryItems.map((item) => <div className="list-row" key={item.id}>
-                    <div>
+                    {item.image_url && <img className="menu-list-image" src={item.image_url} alt="" loading="lazy" />}
+                    <div className="menu-list-description">
                       <strong>{item.name}</strong>
                       <small>{item.is_drink ? 'Drink' : 'Food'} · {item.is_available ? 'Available' : 'Unavailable'} · {currency} {item.price}</small>
                     </div>

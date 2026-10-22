@@ -23,6 +23,17 @@ class BusinessProfileController extends Controller
             : response()->json(['data' => null]);
     }
 
+    public function branding(): JsonResponse
+    {
+        $profile = BusinessProfile::query()->find(1);
+
+        return response()->json(['data' => [
+            'name' => $profile?->name ?? 'F&B System',
+            'brand_color' => $profile?->brand_color ?? '#173e31',
+            'logo_version' => $profile?->logo_path ? sha1($profile->logo_path) : null,
+        ]]);
+    }
+
     public function update(Request $request): BusinessProfileResource
     {
         $data = $request->validate([
@@ -33,11 +44,53 @@ class BusinessProfileController extends Controller
             'service_mode' => ['required', Rule::in(['dine_in', 'takeaway', 'both'])],
             'service_charge_rate' => ['sometimes', 'required', 'numeric', 'between:0,100', 'decimal:0,2'],
             'tax_rate' => ['sometimes', 'required', 'numeric', 'between:0,100', 'decimal:0,2'],
+            'brand_color' => ['sometimes', 'required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
         ]);
 
         $profile = BusinessProfile::query()->updateOrCreate(['id' => 1], $data);
 
         return new BusinessProfileResource($profile);
+    }
+
+    public function logo(): BinaryFileResponse
+    {
+        $path = BusinessProfile::query()->findOrFail(1)->logo_path;
+        abort_unless($path && Storage::disk('local')->exists($path), 404);
+
+        return response()->file(Storage::disk('local')->path($path), [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function uploadLogo(Request $request): BusinessProfileResource
+    {
+        $request->validate(['logo' => ['required', 'image', 'mimes:png,jpeg,webp', 'max:2048']]);
+        $profile = BusinessProfile::query()->findOrFail(1);
+        $path = $request->file('logo')->store('business-logos', 'local');
+        abort_unless($path, 500, 'Could not save the logo.');
+
+        $previous = $profile->logo_path;
+        $profile->logo_path = $path;
+        $profile->save();
+        if ($previous) {
+            Storage::disk('local')->delete($previous);
+        }
+
+        return new BusinessProfileResource($profile);
+    }
+
+    public function removeLogo(): Response
+    {
+        $profile = BusinessProfile::query()->findOrFail(1);
+        $path = $profile->logo_path;
+        $profile->logo_path = null;
+        $profile->save();
+        if ($path) {
+            Storage::disk('local')->delete($path);
+        }
+
+        return response()->noContent();
     }
 
     public function paymentQr(): BinaryFileResponse

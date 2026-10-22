@@ -19,6 +19,7 @@ class OrderResource extends JsonResource
             'dining_table_id' => $this->dining_table_id,
             'table_label' => $this->whenLoaded('table', fn (): ?string => $this->table?->label),
             'order_type' => $this->order_type,
+            'source' => $this->source,
             'pickup_name' => $this->pickup_name,
             'created_by' => $this->created_by,
             'status' => $this->status,
@@ -39,6 +40,8 @@ class OrderResource extends JsonResource
                 'line_total' => $item->line_total,
                 'preparation' => $item->preparation === null ? null : array_merge(['size' => 'standard'], $item->preparation),
                 'remark' => $item->remark,
+                'is_drink' => $item->is_drink,
+                'status' => $item->status,
             ])->all()),
         ];
     }

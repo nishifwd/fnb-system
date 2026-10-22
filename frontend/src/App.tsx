@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@heroui/react'
-import { api, ApiError, type BusinessProfile, type DiningTable, type FloorArea, type FloorLayout, type MenuCategory, type MenuItem, type StaffUser } from './api'
+import { api, ApiError, type Branding, type BusinessProfile, type DiningTable, type FloorArea, type FloorLayout, type MenuCategory, type MenuItem, type StaffUser } from './api'
 import { BusinessSettings } from './components/BusinessSettings'
 import { MenuManager } from './components/MenuManager'
 import { TableManager } from './components/TableManager'
@@ -9,9 +9,11 @@ import { StaffManager } from './components/StaffManager'
 import { WaiterOrders } from './components/WaiterOrders'
 import { KitchenOrders } from './components/KitchenOrders'
 import { Billing } from './components/Billing'
+import { Dashboard } from './components/Dashboard'
+import { brandStyle } from './brand'
 import './App.css'
 
-type Section = 'overview' | 'business' | 'menu' | 'tables' | 'staff' | 'orders' | 'kitchen' | 'billing'
+type Section = 'overview' | 'dashboard' | 'business' | 'menu' | 'tables' | 'staff' | 'orders' | 'kitchen' | 'billing'
 type Snapshot = {
   business: BusinessProfile | null
   categories: MenuCategory[]
@@ -23,6 +25,7 @@ type Snapshot = {
 
 const navigation: { id: Section, label: string, symbol: string }[] = [
   { id: 'overview', label: 'Overview', symbol: '◫' },
+  { id: 'dashboard', label: 'Dashboard', symbol: '▥' },
   { id: 'business', label: 'Business', symbol: '◈' },
   { id: 'menu', label: 'Menu', symbol: '☷' },
   { id: 'tables', label: 'Tables', symbol: '▦' },
@@ -43,13 +46,16 @@ function App() {
   const [user, setUser] = useState<StaffUser | null | undefined>(undefined)
   const [section, setSection] = useState<Section>('overview')
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
+  const [branding, setBranding] = useState<Branding | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
 
   async function refresh() {
     try {
-      const next = await fetchSnapshot()
-      setSnapshot(next)
+      const [workspace, currentBranding] = await Promise.allSettled([fetchSnapshot(), api.branding()])
+      if (currentBranding.status === 'fulfilled') setBranding(currentBranding.value)
+      if (workspace.status === 'rejected') throw workspace.reason
+      setSnapshot(workspace.value)
       setError('')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load the workspace.')
@@ -61,13 +67,18 @@ function App() {
     let active = true
     void Promise.all([api.health(), api.csrf()]).then(() => api.me()).then(async (currentUser) => {
       if (!active) return
+      const managesWorkspace = currentUser.role === 'owner' || currentUser.role === 'manager'
       setUser(currentUser)
       if (currentUser.role === 'waiter') setSection('orders')
       if (currentUser.role === 'kitchen') setSection('kitchen')
-      if (currentUser.role === 'owner' || currentUser.role === 'manager') {
-        const next = await fetchSnapshot()
-        if (active) setSnapshot(next)
-      }
+      const [currentBranding, nextSnapshot] = await Promise.allSettled([
+        api.branding(),
+        managesWorkspace ? fetchSnapshot() : Promise.resolve(null),
+      ])
+      if (!active) return
+      if (currentBranding.status === 'fulfilled') setBranding(currentBranding.value)
+      if (nextSnapshot.status === 'fulfilled' && nextSnapshot.value) setSnapshot(nextSnapshot.value)
+      if (nextSnapshot.status === 'rejected') setError(nextSnapshot.reason instanceof Error ? nextSnapshot.reason.message : 'Could not load the workspace.')
     }).catch((caught) => {
       if (!active) return
       if (caught instanceof ApiError && caught.status === 401) setUser(null)
@@ -85,14 +96,24 @@ function App() {
     if (currentUser.role === 'owner' || currentUser.role === 'manager') {
       setLoading(true)
       try { await refresh() } finally { setLoading(false) }
+    } else {
+      void api.branding().then(setBranding).catch(() => {})
     }
   }
+
+  useEffect(() => {
+    if (!user) return
+    function updateBranding() { void api.branding().then(setBranding).catch(() => {}) }
+    window.addEventListener('focus', updateBranding)
+    return () => window.removeEventListener('focus', updateBranding)
+  }, [user])
 
   async function handleLogout() {
     try {
       await api.logout()
       setUser(null)
       setSnapshot(null)
+      setBranding(null)
       setSection('overview')
       setError('')
     } catch (caught) {
@@ -118,9 +139,9 @@ function App() {
   const canManage = user.role === 'owner' || user.role === 'manager'
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" style={brandStyle(branding?.brand_color ?? '#173e31')}>
       <aside className="sidebar">
-        <div className="sidebar-brand"><div className="brand-mark">F&B</div><div><strong>F&B System</strong><small>Restaurant workspace</small></div></div>
+        <div className="sidebar-brand"><div className="brand-mark">{branding?.logo_version ? <img src={`/api/v1/business/logo?v=${branding.logo_version}`} alt="" /> : 'F&B'}</div><div><strong title={branding?.name ?? 'F&B System'}>{branding?.name ?? 'F&B System'}</strong><small>Restaurant workspace</small></div></div>
         <div className="nav-label">WORKSPACE</div>
         <nav aria-label="Main navigation">
           {navigation.filter((item) => {
@@ -158,10 +179,11 @@ function App() {
                 <button type="button" className="stat-card" onClick={() => setSection('menu')}><span>Menu items</span><strong>{snapshot.items.length}</strong><small>Manage items ↗</small></button>
                 {snapshot.business?.service_mode !== 'takeaway' && <button type="button" className="stat-card" onClick={() => setSection('tables')}><span>Dining tables</span><strong>{snapshot.tables.length}</strong><small>{snapshot.areas.length} areas · Arrange floor ↗</small></button>}
               </div>
-              <div className="panel next-step-panel"><div><p className="eyebrow">SERVICE FLOW</p><h2>From order to receipt</h2><p>Set up your business and menu, use Orders and Kitchen during service, then record payment in Billing. Customer QR ordering is planned next.</p></div><Button variant="secondary" onPress={() => setSection('billing')}>Open billing</Button></div>
+              <div className="panel next-step-panel"><div><p className="eyebrow">SERVICE FLOW</p><h2>From order to receipt</h2><p>Set up your business and menu, print customer ordering codes in Tables, follow orders in Kitchen, then record payment in Billing.</p></div><Button variant="secondary" onPress={() => setSection('billing')}>Open billing</Button></div>
             </div>
           )}
           {!loading && snapshot && section === 'business' && <BusinessSettings profile={snapshot.business} onChanged={refresh} />}
+          {!loading && canManage && section === 'dashboard' && <Dashboard />}
           {!loading && snapshot && section === 'menu' && <MenuManager categories={snapshot.categories} items={snapshot.items} currency={snapshot.business?.currency ?? 'MYR'} onChanged={refresh} />}
           {!loading && snapshot && section === 'tables' && <TableManager areas={snapshot.areas} layout={snapshot.layout} tables={snapshot.tables} onChanged={refresh} />}
           {!loading && user.role === 'owner' && section === 'staff' && <StaffManager />}

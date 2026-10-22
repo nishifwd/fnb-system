@@ -23,6 +23,8 @@ class BusinessProfileResource extends JsonResource
             'service_mode' => $this->service_mode,
             'service_charge_rate' => $this->service_charge_rate,
             'tax_rate' => $this->tax_rate,
+            'brand_color' => $this->brand_color,
+            'has_logo' => $this->logo_path !== null,
             'has_payment_qr' => $this->payment_qr_path !== null,
         ];
     }

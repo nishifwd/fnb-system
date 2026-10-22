@@ -23,4 +23,11 @@ class MenuItem extends Model
     {
         return $this->belongsTo(MenuCategory::class, 'menu_category_id');
     }
+
+    public function imageUrl(): ?string
+    {
+        return $this->image_path
+            ? '/api/v1/items/'.$this->id.'/image?v='.sha1($this->image_path)
+            : null;
+    }
 }

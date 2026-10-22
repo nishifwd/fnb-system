@@ -51,56 +51,59 @@ export function OrderItemCustomizer({ item, initial, currency, onClose, onSave }
       <Modal.Dialog>
         <Modal.CloseTrigger />
         <Modal.Header><Modal.Heading>{initial ? 'Edit item' : 'Add to order'}</Modal.Heading></Modal.Header>
-        <Modal.Body>
-          <div className="customizer-intro"><strong>{item.name}</strong><span>{currency} {item.price}</span></div>
-          {item.is_drink && <div className="drink-options">
-            {options.temperature && <RadioGroup value={temperature} onChange={(value) => { if (value === 'hot' || value === 'iced') setTemperature(value) }} name="temperature">
-              <Label>Temperature</Label>
-              <div className="drink-choice-row">
-                {(['hot', 'iced'] as const).map((value) => <Radio key={value} value={value} className="drink-choice">
-                  <Radio.Content>{value === 'hot' ? 'Hot' : 'Iced'}</Radio.Content>
-                  <Radio.Control><Radio.Indicator /></Radio.Control>
-                </Radio>)}
+        <Modal.Body className="order-customizer-body">
+          <div className="order-customizer-viewport">
+            <div className="order-customizer-scroll">
+              <div className="order-customizer-content">
+                <div className="customizer-intro"><strong>{item.name}</strong><span>{currency} {item.price}</span></div>
+                {item.image_url && <img className="customizer-image" src={item.image_url} alt="" />}
+                {item.is_drink && <div className="drink-options">
+                  {options.temperature && <RadioGroup value={temperature} onChange={(value) => { if (value === 'hot' || value === 'iced') setTemperature(value) }} name="temperature">
+                    <Label>Temperature</Label>
+                    <div className="drink-choice-row">
+                      {(['hot', 'iced'] as const).map((value) => <Radio key={value} value={value} className="drink-choice">
+                        <Radio.Content>{value === 'hot' ? 'Hot' : 'Iced'}<Radio.Control><Radio.Indicator /></Radio.Control></Radio.Content>
+                      </Radio>)}
+                    </div>
+                  </RadioGroup>}
+                  {options.sugar && <RadioGroup value={sugar} onChange={(value) => { if (value === 'standard' || value === 'less' || value === 'more') setSugar(value) }} name="sugar">
+                    <Label>Sugar</Label>
+                    <div className="drink-choice-row">
+                      {([['standard', 'Standard'], ['less', 'Less sugar'], ['more', 'More sugar']] as const).map(([value, label]) => <Radio key={value} value={value} className="drink-choice">
+                        <Radio.Content>{label}<Radio.Control><Radio.Indicator /></Radio.Control></Radio.Content>
+                      </Radio>)}
+                    </div>
+                  </RadioGroup>}
+                  {options.ice && (!options.temperature || temperature === 'iced') && <RadioGroup value={ice} onChange={(value) => { if (value === 'normal' || value === 'less' || value === 'none') setIce(value) }} name="ice">
+                    <Label>Ice</Label>
+                    <div className="drink-choice-row">
+                      {([['normal', 'Normal ice'], ['less', 'Less ice'], ['none', 'No ice']] as const).map(([value, label]) => <Radio key={value} value={value} className="drink-choice">
+                        <Radio.Content>{label}<Radio.Control><Radio.Indicator /></Radio.Control></Radio.Content>
+                      </Radio>)}
+                    </div>
+                  </RadioGroup>}
+                  {options.sizes.length > 1 ? <RadioGroup value={size} onChange={(value) => { if (value === 'small' || value === 'standard' || value === 'large') setSize(value) }} name="size">
+                    <Label>Size</Label>
+                    <div className="drink-choice-row">
+                      {options.sizes.map((value) => <Radio key={value} value={value} className="drink-choice">
+                        <Radio.Content>{value[0].toUpperCase()}{value.slice(1)}<Radio.Control><Radio.Indicator /></Radio.Control></Radio.Content>
+                      </Radio>)}
+                    </div>
+                  </RadioGroup> : <p className="drink-default-size">Standard size</p>}
+                </div>}
+                {!item.is_drink && <TextField>
+                  <Label>Item remark (optional)</Label>
+                  <TextArea value={remark} onChange={(event) => setRemark(event.target.value)} maxLength={500} rows={3} placeholder="e.g. no onions" />
+                </TextField>}
+                <div className="customizer-quantity">
+                  <span>Quantity</span>
+                  <div>
+                    <Button variant="secondary" isIconOnly aria-label="Decrease quantity" isDisabled={quantity <= 1} onPress={() => setQuantity((value) => value - 1)}>−</Button>
+                    <strong>{quantity}</strong>
+                    <Button variant="secondary" isIconOnly aria-label="Increase quantity" isDisabled={quantity >= 20} onPress={() => setQuantity((value) => value + 1)}>+</Button>
+                  </div>
+                </div>
               </div>
-            </RadioGroup>}
-            {options.sugar && <RadioGroup value={sugar} onChange={(value) => { if (value === 'standard' || value === 'less' || value === 'more') setSugar(value) }} name="sugar">
-              <Label>Sugar</Label>
-              <div className="drink-choice-row">
-                {([['standard', 'Standard'], ['less', 'Less sugar'], ['more', 'More sugar']] as const).map(([value, label]) => <Radio key={value} value={value} className="drink-choice">
-                  <Radio.Content>{label}</Radio.Content>
-                  <Radio.Control><Radio.Indicator /></Radio.Control>
-                </Radio>)}
-              </div>
-            </RadioGroup>}
-            {options.ice && (!options.temperature || temperature === 'iced') && <RadioGroup value={ice} onChange={(value) => { if (value === 'normal' || value === 'less' || value === 'none') setIce(value) }} name="ice">
-              <Label>Ice</Label>
-              <div className="drink-choice-row">
-                {([['normal', 'Normal ice'], ['less', 'Less ice'], ['none', 'No ice']] as const).map(([value, label]) => <Radio key={value} value={value} className="drink-choice">
-                  <Radio.Content>{label}</Radio.Content>
-                  <Radio.Control><Radio.Indicator /></Radio.Control>
-                </Radio>)}
-              </div>
-            </RadioGroup>}
-            {options.sizes.length > 1 ? <RadioGroup value={size} onChange={(value) => { if (value === 'small' || value === 'standard' || value === 'large') setSize(value) }} name="size">
-              <Label>Size</Label>
-              <div className="drink-choice-row">
-                {options.sizes.map((value) => <Radio key={value} value={value} className="drink-choice">
-                  <Radio.Content>{value[0].toUpperCase()}{value.slice(1)}</Radio.Content>
-                  <Radio.Control><Radio.Indicator /></Radio.Control>
-                </Radio>)}
-              </div>
-            </RadioGroup> : <p className="drink-default-size">Standard size</p>}
-          </div>}
-          {!item.is_drink && <TextField>
-            <Label>Item remark (optional)</Label>
-            <TextArea value={remark} onChange={(event) => setRemark(event.target.value)} maxLength={500} rows={3} placeholder="e.g. no onions" />
-          </TextField>}
-          <div className="customizer-quantity">
-            <span>Quantity</span>
-            <div>
-              <Button variant="secondary" isIconOnly aria-label="Decrease quantity" isDisabled={quantity <= 1} onPress={() => setQuantity((value) => value - 1)}>−</Button>
-              <strong>{quantity}</strong>
-              <Button variant="secondary" isIconOnly aria-label="Increase quantity" isDisabled={quantity >= 20} onPress={() => setQuantity((value) => value + 1)}>+</Button>
             </div>
           </div>
         </Modal.Body>

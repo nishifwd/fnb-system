@@ -8,8 +8,10 @@ use App\Models\MenuItem;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class MenuItemController extends Controller
 {
@@ -41,7 +43,50 @@ class MenuItemController extends Controller
 
     public function destroy(MenuItem $menuItem): Response
     {
+        $imagePath = $menuItem->image_path;
         $menuItem->delete();
+        if ($imagePath) {
+            Storage::disk('local')->delete($imagePath);
+        }
+
+        return response()->noContent();
+    }
+
+    public function image(MenuItem $menuItem): BinaryFileResponse
+    {
+        $path = $menuItem->image_path;
+        abort_unless($path && Storage::disk('local')->exists($path), 404);
+
+        return response()->file(Storage::disk('local')->path($path), [
+            'Cache-Control' => 'no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function uploadImage(Request $request, MenuItem $menuItem): MenuItemResource
+    {
+        $request->validate(['image' => ['required', 'image', 'mimes:png,jpeg,webp', 'max:2048']]);
+        $path = $request->file('image')->store('menu-item-images', 'local');
+        abort_unless($path, 500, 'Could not save the menu image.');
+
+        $previous = $menuItem->image_path;
+        $menuItem->image_path = $path;
+        $menuItem->save();
+        if ($previous) {
+            Storage::disk('local')->delete($previous);
+        }
+
+        return new MenuItemResource($menuItem);
+    }
+
+    public function removeImage(MenuItem $menuItem): Response
+    {
+        $path = $menuItem->image_path;
+        $menuItem->image_path = null;
+        $menuItem->save();
+        if ($path) {
+            Storage::disk('local')->delete($path);
+        }
 
         return response()->noContent();
     }

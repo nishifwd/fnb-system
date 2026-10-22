@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\OrderBilling;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -74,33 +75,27 @@ class BillingController extends Controller
             return response()->json(['message' => 'The bill total changed. Review the updated amount before recording payment.'], 409);
         }
 
-        $updated = Order::query()->whereKey($order->id)->whereNull('paid_at')->update([
-            'discount_amount' => $bill['discount_amount'],
-            'service_charge_amount' => $bill['service_charge_amount'],
-            'tax_amount' => $bill['tax_amount'],
-            'grand_total' => $bill['grand_total'],
-            'receipt_service_charge_rate' => $bill['service_charge_rate'],
-            'receipt_tax_rate' => $bill['tax_rate'],
-            'payment_method' => $data['payment_method'],
-            'payment_reference' => $data['payment_reference'] ?? null,
-            'payment_verified_by' => $request->user()->id,
-            'paid_at' => now(),
-            'receipt_business_name' => $bill['business']['name'],
-            'receipt_business_phone' => $bill['business']['phone'],
-            'receipt_business_address' => $bill['business']['address'],
-            'receipt_currency' => $bill['currency'],
-            'receipt_destination' => $bill['destination'],
-        ]);
-        if ($updated === 0) {
-            return response()->json(['message' => 'Payment has already been recorded for this order. Refresh and try again.'], 409);
-        }
+        return DB::transaction(function () use ($request, $order, $billing, $bill, $data): JsonResponse {
+            if ($order->table_visit_id) {
+                $order->table()->lockForUpdate()->first();
+            }
+            $updated = Order::query()->whereKey($order->id)->whereNull('paid_at')->update(
+                $billing->paymentAttributes($bill, $data['payment_method'], $data['payment_reference'] ?? null, $request->user()->id),
+            );
+            if ($updated === 0) {
+                return response()->json(['message' => 'Payment has already been recorded for this order. Refresh and try again.'], 409);
+            }
 
-        $order->refresh()->load(['table', 'items']);
+            $order->refresh()->load(['table', 'items']);
+            if ($order->table_visit_id) {
+                $order->tableVisit->closeIfSettled();
+            }
 
-        return response()->json(['data' => [
-            'order' => (new OrderResource($order))->resolve(),
-            'bill' => $billing->paid($order),
-        ]]);
+            return response()->json(['data' => [
+                'order' => (new OrderResource($order))->resolve(),
+                'bill' => $billing->paid($order),
+            ]]);
+        });
     }
 
     private function discountCents(string|int|float $amount, Order $order): int

@@ -23,6 +23,8 @@ class DiningTableResource extends JsonResource
             'rotation' => $this->rotation,
             'position_x' => $this->position_x,
             'position_y' => $this->position_y,
+            'qr_enabled' => $this->qr_enabled,
+            'qr_token' => $this->qr_token,
         ];
     }
 }

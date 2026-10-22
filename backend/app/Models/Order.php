@@ -26,7 +26,7 @@ class Order extends Model
     use HasFactory;
 
     protected $fillable = [
-        'dining_table_id', 'created_by', 'status', 'total', 'note', 'order_type', 'pickup_name', 'currency',
+        'dining_table_id', 'table_visit_id', 'created_by', 'status', 'total', 'note', 'order_type', 'pickup_name', 'currency', 'source', 'public_order_key',
         'discount_amount', 'service_charge_amount', 'tax_amount', 'grand_total',
         'receipt_service_charge_rate', 'receipt_tax_rate', 'payment_method', 'payment_reference', 'payment_verified_by', 'paid_at',
         'receipt_business_name', 'receipt_business_phone', 'receipt_business_address',
@@ -50,6 +50,11 @@ class Order extends Model
     public function table(): BelongsTo
     {
         return $this->belongsTo(DiningTable::class, 'dining_table_id');
+    }
+
+    public function tableVisit(): BelongsTo
+    {
+        return $this->belongsTo(TableVisit::class);
     }
 
     public function creator(): BelongsTo

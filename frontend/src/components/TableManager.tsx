@@ -1,6 +1,7 @@
-import { useRef, useState, type FormEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react'
 import { Button } from '@heroui/react'
 import { api, type DiningTable, type FloorArea, type FloorLayout, type TableInput } from '../api'
+import { TableQrCard } from './TableQrCard'
 
 type Props = {
   areas: FloorArea[]
@@ -42,6 +43,7 @@ function tableInput(table: DiningTable): TableInput {
 
 export function TableManager({ areas, layout, tables, onChanged }: Props) {
   const boardRef = useRef<HTMLDivElement>(null)
+  const qrCardRef = useRef<HTMLDivElement>(null)
   const draggingId = useRef<number | null>(null)
   const areaDrag = useRef<{ area: FloorArea, mode: 'move' | 'resize', startX: number, startY: number } | null>(null)
   const draftBoundsRef = useRef<Bounds | null>(null)
@@ -71,9 +73,18 @@ export function TableManager({ areas, layout, tables, onChanged }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [qrTableId, setQrTableId] = useState<number | null>(null)
+  const [createdQrTable, setCreatedQrTable] = useState<DiningTable | null>(null)
+
+  useEffect(() => {
+    if (qrTableId === null) return
+    const frame = requestAnimationFrame(() => qrCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    return () => cancelAnimationFrame(frame)
+  }, [qrTableId])
 
   const selectedArea = areas.find((area) => area.id === selectedAreaId)
   const visibleTables = tables
+  const qrTable = tables.find((table) => table.id === qrTableId) ?? (createdQrTable?.id === qrTableId ? createdQrTable : null)
 
   function resetTableForm(areaId = selectedAreaId) {
     setTableId(null)
@@ -156,6 +167,7 @@ export function TableManager({ areas, layout, tables, onChanged }: Props) {
 
   async function saveTable(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const isNewTable = tableId === null
     setBusy(true)
     setError('')
     setMessage('')
@@ -169,10 +181,18 @@ export function TableManager({ areas, layout, tables, onChanged }: Props) {
         position_x: Number(positionX),
         position_y: Number(positionY),
       }, tableId ?? undefined)
-      await onChanged()
       setSelectedAreaId(saved.floor_area_id)
       resetTableForm(saved.floor_area_id)
-      setMessage('Table saved.')
+      if (isNewTable) {
+        setCreatedQrTable(saved)
+        setQrTableId(saved.id)
+      }
+      setMessage(isNewTable ? 'Table added. Its customer QR is ready to print below.' : 'Table saved.')
+      try {
+        await onChanged()
+      } catch {
+        setError('Table saved, but the list could not refresh. Its QR is available below; reload the page to update the list.')
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save table.')
     } finally {
@@ -344,8 +364,8 @@ export function TableManager({ areas, layout, tables, onChanged }: Props) {
     if (!zone) return
     const bounds = zone.getBoundingClientRect()
     const footprint = tableFootprint(table.shape, table.rotation)
-    const maxX = Math.min(90, Math.max(0, (1 - footprint.width / bounds.width) * 100))
-    const maxY = Math.min(90, Math.max(0, (1 - footprint.height / bounds.height) * 100))
+    const maxX = Math.max(0, (1 - footprint.width / bounds.width) * 100)
+    const maxY = Math.max(0, (1 - footprint.height / bounds.height) * 100)
     const x = Math.max(0, Math.min(maxX, Math.round(((event.clientX - bounds.left - footprint.width / 2) / bounds.width) * 100)))
     const y = Math.max(0, Math.min(maxY, Math.round(((event.clientY - bounds.top - footprint.height / 2) / bounds.height) * 100)))
     const nextPosition = { id: table.id, x, y }
@@ -469,8 +489,8 @@ export function TableManager({ areas, layout, tables, onChanged }: Props) {
               <label className="field">Seats<input type="number" min="1" max="20" value={capacity} onChange={(event) => setCapacity(event.target.value)} required /></label>
               <label className="field">Shape<select value={shape} onChange={(event) => setShape(event.target.value as TableInput['shape'])}><option value="round">Round</option><option value="square">Square</option><option value="rectangle">Rectangle</option></select></label>
               <label className="field">Rotation<select value={rotation} onChange={(event) => setRotation(Number(event.target.value) as DiningTable['rotation'])}><option value={0}>0°</option><option value={90}>90°</option><option value={180}>180°</option><option value={270}>270°</option></select></label>
-              <label className="field">X position (%)<input type="number" min="0" max="90" step="0.01" value={positionX} onChange={(event) => setPositionX(event.target.value)} required /></label>
-              <label className="field">Y position (%)<input type="number" min="0" max="90" step="0.01" value={positionY} onChange={(event) => setPositionY(event.target.value)} required /></label>
+              <label className="field">X position (%)<input type="number" min="0" max="100" step="0.01" value={positionX} onChange={(event) => setPositionX(event.target.value)} required /></label>
+              <label className="field">Y position (%)<input type="number" min="0" max="100" step="0.01" value={positionY} onChange={(event) => setPositionY(event.target.value)} required /></label>
             </div>
             <div className="rotation-preview"><div className={`preview-table shape-${shape} rotation-${rotation}`}><span className="orientation-marker" aria-hidden="true" />{label || 'Table'}</div><span>{shape === 'rectangle' ? (rotation === 90 || rotation === 270 ? 'Vertical' : 'Horizontal') : shape} · {rotation}°</span><button type="button" className="text-button" onClick={() => setRotation(nextRotation(rotation))}>Rotate 90°</button></div>
             <div className="form-actions"><Button type="submit" isDisabled={busy || areas.length === 0}>{tableId ? 'Save table' : 'Add table'}</Button>{tableId && <button type="button" className="text-button" onClick={() => resetTableForm()}>Cancel</button>}</div>
@@ -479,10 +499,11 @@ export function TableManager({ areas, layout, tables, onChanged }: Props) {
             {visibleTables.map((table) => (
               <div className="list-row" key={table.id}>
                 <div><strong>{table.label}</strong><small>{areas.find((area) => area.id === table.floor_area_id)?.name ?? 'Area'} · {table.capacity} seats · {table.shape} · {table.rotation}°</small></div>
-                <div className="row-actions"><button type="button" onClick={() => editTable(table)} disabled={busy}>Edit</button><button type="button" onClick={() => void rotateSavedTable(table)} disabled={busy}>Rotate</button><button type="button" onClick={() => void removeTable(table)} disabled={busy}>Delete</button></div>
+                <div className="row-actions"><button type="button" onClick={() => setQrTableId(table.id)} disabled={busy}>Customer QR</button><button type="button" onClick={() => editTable(table)} disabled={busy}>Edit</button><button type="button" onClick={() => void rotateSavedTable(table)} disabled={busy}>Rotate</button><button type="button" onClick={() => void removeTable(table)} disabled={busy}>Delete</button></div>
               </div>
             ))}
           </div>
+          {qrTable && <div ref={qrCardRef} className="table-qr-anchor"><TableQrCard table={qrTable} onChanged={onChanged} onClose={() => { setQrTableId(null); setCreatedQrTable(null) }} /></div>}
         </section>
       </div>
     </div>

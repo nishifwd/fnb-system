@@ -11,7 +11,9 @@ class BusinessProfile extends Model
     /** @use HasFactory<BusinessProfileFactory> */
     use HasFactory;
 
-    protected $fillable = ['name', 'phone', 'address', 'currency', 'service_mode', 'service_charge_rate', 'tax_rate'];
+    protected $attributes = ['brand_color' => '#173e31'];
+
+    protected $fillable = ['name', 'phone', 'address', 'currency', 'service_mode', 'service_charge_rate', 'tax_rate', 'brand_color'];
 
     protected function casts(): array
     {

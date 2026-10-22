@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@heroui/react'
 import { ApiError, api, preparationLabel, type BillingDetail, type BillingHistory, type PaymentMethod } from '../api'
+import { TableCheckout } from './TableCheckout'
 
 type Filter = 'all' | 'unpaid' | 'paid'
 type CheckoutMethod = Exclude<PaymentMethod, 'e_wallet'>
@@ -107,8 +108,8 @@ export function Billing() {
     try {
       const detail = await api.payOrder(selected.order.id, method, discount, selected.bill.grand_total, paymentReference.trim() || null)
       setSelected(detail)
-      await refreshHistory()
       setMessage(`Payment recorded. Receipt ${detail.bill.number} is ready to print.`)
+      void refreshHistory().catch(() => {})
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         try {
@@ -135,6 +136,7 @@ export function Billing() {
     <div className="section-heading"><div><p className="eyebrow">CHECKOUT</p><h1>Billing & history</h1></div><p>Find an order, record its payment, and print its receipt.</p></div>
     {error && <div className="notice error-message" role="alert">{error}</div>}
     {message && <div className="notice success-message" role="status">{message}</div>}
+    <TableCheckout onPaid={refreshHistory} onSelect={() => setSelected(null)} selectedOrderId={selected?.order.id ?? null} />
     <div className="billing-grid">
       <section className="panel billing-history">
         <div className="panel-heading"><h2>Orders</h2><span className="count">{history?.total ?? 0}</span></div>

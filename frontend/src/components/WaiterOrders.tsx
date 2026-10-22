@@ -24,6 +24,20 @@ export function WaiterOrders() {
   const [message, setMessage] = useState('')
 
   async function refreshOrders() { setOrders(await api.orders()) }
+  async function refreshCatalog() { setCatalog(await api.serviceCatalog()) }
+
+  async function changeVisit(action: 'open' | 'close') {
+    if (!selectedTable) return
+    setBusy(true)
+    setError('')
+    try {
+      if (action === 'open') await api.openTableVisit(selectedTable.id)
+      else await api.closeTableVisit(selectedTable.id)
+      await refreshCatalog()
+      setMessage(action === 'open' ? `Table ${selectedTable.label} is seated. Guests can scan its QR and order.` : `Table ${selectedTable.label} is free for the next guests.`)
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not update table.') }
+    finally { setBusy(false) }
+  }
 
   useEffect(() => {
     let active = true
@@ -66,6 +80,7 @@ export function WaiterOrders() {
       setNote('')
       setPickupName('')
       setOrders((current) => [order, ...current])
+      if (orderType === 'dine_in') void refreshCatalog().catch(() => {})
       setMessage(`Order #${order.id} sent to the kitchen.`)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not place order.')
@@ -78,6 +93,7 @@ export function WaiterOrders() {
     try {
       await api.updateOrderStatus(order.id, 'served')
       setOrders((current) => current.filter((entry) => entry.id !== order.id))
+      if (order.order_type === 'dine_in') void refreshCatalog().catch(() => {})
       setMessage(`Order #${order.id} marked ${order.order_type === 'takeaway' ? 'collected' : 'served'}.`)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not update order.')
@@ -123,12 +139,13 @@ export function WaiterOrders() {
           {catalog.areas.map((area) => <div key={area.id} className="floor-zone" style={{ left: `${area.position_x}%`, top: `${area.position_y}%`, width: `${area.width}%`, height: `${area.height}%` }}><span className="zone-heading">{area.name}</span>
             {catalog.tables.filter((table) => table.floor_area_id === area.id).map((table) => {
               const size = footprint(table.shape, table.rotation)
-              return <button key={table.id} type="button" className={`floor-table shape-${table.shape} rotation-${table.rotation}${tableId === table.id ? ' selected' : ''}`} style={{ left: `min(${table.position_x}%, calc(100% - ${size.width}px))`, top: `min(${table.position_y}%, calc(100% - ${size.height}px))` }} aria-label={`Select table ${table.label}, ${table.capacity} seats in ${area.name}`} onClick={() => { setTableId(table.id); setMessage('') }}><span className="orientation-marker" aria-hidden="true" /><strong>{table.label}</strong><small>{table.capacity} seats</small></button>
+              return <button key={table.id} type="button" className={`floor-table shape-${table.shape} rotation-${table.rotation}${tableId === table.id ? ' selected' : ''}`} style={{ left: `min(${table.position_x}%, calc(100% - ${size.width}px))`, top: `min(${table.position_y}%, calc(100% - ${size.height}px))` }} aria-label={`Select table ${table.label}, ${table.capacity} seats in ${area.name}, ${table.visit ? 'occupied' : 'free'}`} onClick={() => { setTableId(table.id); setMessage('') }}><span className="orientation-marker" aria-hidden="true" /><strong>{table.label}</strong><small>{table.visit ? 'Occupied' : 'Free'}</small></button>
             })}
           </div>)}
           <span className="entrance-label" style={{ left: `clamp(45px, ${catalog.layout.entrance_x}%, calc(100% - 45px))`, top: `clamp(15px, ${catalog.layout.entrance_y}%, calc(100% - 15px))` }}>ENTRANCE</span>
         </div></div>
         {catalog.tables.length === 0 && <p>No tables yet. Ask a manager to add them.</p>}
+        {selectedTable && <div className="table-visit-controls"><strong>Table {selectedTable.label} · {selectedTable.visit ? 'Occupied' : 'Free'}</strong>{selectedTable.visit ? <><p>Guests can scan this table's QR and order on their own phones.</p><Button variant="secondary" isDisabled={busy} onPress={() => void changeVisit('close')}>Clear table</Button></> : <><p>Seat guests to open QR ordering for this table.</p><Button isDisabled={busy} onPress={() => void changeVisit('open')}>Seat table</Button></>}</div>}
       </section>}
       <section className="panel"><div className="service-heading"><h2>{orderType === 'takeaway' ? 'Takeaway order' : selectedTable ? `Order for ${selectedTable.label}` : 'New order'}</h2><span>{catalog.currency} {total.toFixed(2)}</span></div>
         {!canOrder ? <p>Choose a table to start.</p> : <>
@@ -173,7 +190,7 @@ export function WaiterOrders() {
           <div className="order-card-head">
             <div>
               <strong>#{order.id} · {orderDestination(order)}</strong>
-              <small>{new Date(order.created_at).toLocaleTimeString()}</small>
+              <small>{new Date(order.created_at).toLocaleTimeString()}{order.source === 'customer_qr' ? ' · Customer QR' : ''}</small>
             </div>
             <span className={`order-status ${order.status}`}>{order.status}</span>
           </div>

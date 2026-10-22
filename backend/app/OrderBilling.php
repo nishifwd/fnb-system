@@ -70,6 +70,30 @@ class OrderBilling
         ];
     }
 
+    /** @param array<string, mixed> $bill
+     * @return array<string, mixed>
+     */
+    public function paymentAttributes(array $bill, string $method, ?string $reference, int $staffId): array
+    {
+        return [
+            'discount_amount' => $bill['discount_amount'],
+            'service_charge_amount' => $bill['service_charge_amount'],
+            'tax_amount' => $bill['tax_amount'],
+            'grand_total' => $bill['grand_total'],
+            'receipt_service_charge_rate' => $bill['service_charge_rate'],
+            'receipt_tax_rate' => $bill['tax_rate'],
+            'payment_method' => $method,
+            'payment_reference' => $reference,
+            'payment_verified_by' => $staffId,
+            'paid_at' => now(),
+            'receipt_business_name' => $bill['business']['name'],
+            'receipt_business_phone' => $bill['business']['phone'],
+            'receipt_business_address' => $bill['business']['address'],
+            'receipt_currency' => $bill['currency'],
+            'receipt_destination' => $bill['destination'],
+        ];
+    }
+
     private function destination(Order $order): string
     {
         if ($order->order_type === Order::TAKEAWAY) {
