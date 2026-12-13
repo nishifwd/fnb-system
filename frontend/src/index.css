@@ -1,5 +1,5 @@
 @import 'tailwindcss';
-@import '@heroui/styles';
+@import './uistacks.css';
 
 @theme {
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
@@ -9,29 +9,16 @@
 :root {
   /* App palette */
   --green-25: #f8fbf6;
-  --green-50: #f0f6ee;
-  --green-100: #e3efe1;
   --green-200: #cfe2cd;
   --green-300: #a7c9ab;
-  --green-500: #4a9663;
   --green-600: #2f7a4a;
   --green-700: #25613b;
-  --green-800: #1d4a2f;
   --ink: #1f3527;
-  --text: #2f4636;
-  --text-muted: #6a7f6e;
-  --text-subtle: #8d9d90;
   --line: #e2eadf;
-  --line-soft: #edf2ea;
-  --line-strong: #d6e1d3;
-  --canvas: #f5f8f3;
   --danger-text: #b14c39;
   --danger-soft: #fcefea;
-  --danger-line: #f0d0c6;
   --warning-text: #9a6420;
   --warning-soft: #fff3df;
-  --info-text: #386da2;
-  --info-soft: #e7effb;
   --wood: #efc78c;
   --wood-line: #d6a86d;
   --wood-ink: #654829;
@@ -39,32 +26,7 @@
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
-  --radius-xl: 20px;
-  --shadow-sm: 0 1px 2px #1f3d2a0a, 0 4px 14px #1f3d2a08;
-  --shadow-md: 0 12px 30px #1f3d2a14;
   --ring: 0 0 0 3px #4a966340;
-
-  /* HeroUI theme, matched to the app palette */
-  --accent: var(--green-600);
-  --accent-foreground: #fff;
-  --focus: var(--green-500);
-  --background: var(--canvas);
-  --foreground: var(--ink);
-  --surface: #fff;
-  --surface-secondary: var(--green-50);
-  --surface-tertiary: var(--green-100);
-  --overlay: #fff;
-  --muted: var(--text-muted);
-  --default: var(--green-50);
-  --default-foreground: var(--green-800);
-  --border: var(--line);
-  --separator: var(--line-soft);
-  --success: var(--green-500);
-  --danger: #c4513d;
-  --field-background: #fff;
-  --field-border: var(--line-strong);
-  --field-border-width: 1px;
-  --backdrop: rgba(16, 36, 24, 0.45);
 
   font-family: var(--font-sans);
   color: var(--ink);
@@ -75,7 +37,7 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; font-family: inherit; background: var(--canvas); }
+body { margin: 0; min-width: 0; font-family: inherit; background: var(--canvas); }
 button, input, select, textarea { font-family: inherit; }
 button { cursor: pointer; }
 ::selection { background: var(--green-200); color: var(--ink); }
@@ -83,3 +45,16 @@ button { cursor: pointer; }
 @layer base {
   :where(button, a, [role='button']):focus-visible { outline: none; box-shadow: var(--ring); }
 }
+
+/* iOS Safari zooms the page when a text field is focused and its text is under 16px.
+   Keep fields at 16px on touch screens so the page stays put (pinch-zoom still works). */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  select,
+  textarea { font-size: 16px !important; }
+}
+
+/* Clock-in confirmation: the bar empties over the 3.5 seconds before the tablet returns to the team list. */
+@keyframes kiosk-countdown { from { width: 100%; } to { width: 0%; } }
+.kiosk-countdown { animation: kiosk-countdown 3.5s linear forwards; }
+@media (prefers-reduced-motion: reduce) { .kiosk-countdown { animation: none; width: 100%; } }

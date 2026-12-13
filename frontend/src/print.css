@@ -1,0 +1,5 @@
+/* Printed receipt and table QR: only these are visible when printing. */
+.table-qr-print { display: none; }
+.receipt-print { display: none; }
+@media print { body { background: #fff; } body > #root { display: none !important; } .receipt-print { display: block; width: 100%; max-width: 440px; margin: 0 auto; } .receipt-print > article { box-shadow: none; } }
+@media print { .table-qr-print { width: 80mm; display: grid; justify-items: center; gap: 8px; margin: 0 auto; padding: 10mm 4mm; color: #111; text-align: center; }.table-qr-print h1 { font-size: 24px; }.table-qr-print p { margin: 0; font-size: 14px; }.table-qr-print img { width: 62mm; height: 62mm; }.table-qr-print small { max-width: 72mm; overflow-wrap: anywhere; font-size: 8px; } }

@@ -1,46 +1,36 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { createPortal } from 'react-dom'
-import { Button } from '@heroui/react'
-import { ApiError, api, preparationLabel, type BillingDetail, type BillingHistory, type PaymentMethod } from '../api'
+import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, RefreshCw, ShoppingBag, UtensilsCrossed } from 'lucide-react'
+import { ApiError, api, orderDestination, type BillingDetail, type BillingHistory, type OrderStatus, type ServiceOrder } from '../api'
+import { receiptOfOrder } from '../receiptData'
+import { CheckoutSheet } from './CheckoutSheet'
+import type { PaymentChoice } from './PaymentForm'
 import { TableCheckout } from './TableCheckout'
+import { AlertBanner } from './uistacks/alert-banner'
+import { Badge } from './uistacks/badge'
+import { Button } from './uistacks/button'
+import { EmptyState } from './uistacks/empty-state'
+import { SkeletonLayout } from './uistacks/skeleton'
+import { Tabs } from './uistacks/tabs'
+import { pageLead, pageTitle } from './ui'
 
 type Filter = 'all' | 'unpaid' | 'paid'
-type CheckoutMethod = Exclude<PaymentMethod, 'e_wallet'>
 
-function paymentLabel(method: PaymentMethod | null): string {
-  if (method === 'e_wallet') return 'E-wallet'
-  if (method === 'qr') return 'QR payment'
-  return method ? method[0].toUpperCase() + method.slice(1) : 'Unpaid'
+const filterTabs = [
+  { value: 'all', label: 'All orders' },
+  { value: 'unpaid', label: 'Unpaid' },
+  { value: 'paid', label: 'Paid' },
+] as const satisfies readonly { value: Filter, label: string }[]
+
+const emptyCopy: Record<Filter, { title: string, description: string }> = {
+  all: { title: 'No orders yet', description: 'Orders appear here as soon as they are placed.' },
+  unpaid: { title: 'Nothing is waiting for payment', description: 'Every order so far has been paid. Nice and tidy.' },
+  paid: { title: 'No paid orders yet', description: 'Paid orders and their receipts will show up here.' },
 }
 
-function Receipt({ detail }: { detail: BillingDetail }) {
-  const { order, bill } = detail
+const statusNames: Record<OrderStatus, string> = { placed: 'Order placed', preparing: 'Preparing', ready: 'Ready', served: 'Served' }
 
-  return <article className="receipt-sheet">
-    <header>
-      <h1>{bill.business.name}</h1>
-      {bill.business.address && <p>{bill.business.address}</p>}
-      {bill.business.phone && <p>{bill.business.phone}</p>}
-      <h2>Receipt {bill.number}</h2>
-      <p>{bill.destination} · Order #{order.id}</p>
-      <p>{bill.paid_at ? new Date(bill.paid_at).toLocaleString() : 'Payment pending'}</p>
-    </header>
-    <div className="receipt-lines">
-      {order.items.map((item) => <div key={item.id}>
-        <div className="receipt-row"><span>{item.quantity} × {item.name}</span><strong>{bill.currency} {item.line_total}</strong></div>
-        {item.preparation && <small>{preparationLabel(item.preparation)}</small>}
-        {item.remark && <small>Remark: {item.remark}</small>}
-      </div>)}
-    </div>
-    <div className="receipt-totals">
-      <div className="receipt-row"><span>Subtotal</span><span>{bill.currency} {bill.subtotal}</span></div>
-      {Number(bill.discount_amount) > 0 && <div className="receipt-row"><span>Discount</span><span>− {bill.currency} {bill.discount_amount}</span></div>}
-      {Number(bill.service_charge_amount) > 0 && <div className="receipt-row"><span>Service charge ({bill.service_charge_rate}%)</span><span>{bill.currency} {bill.service_charge_amount}</span></div>}
-      {Number(bill.tax_amount) > 0 && <div className="receipt-row"><span>Tax ({bill.tax_rate}%)</span><span>{bill.currency} {bill.tax_amount}</span></div>}
-      <div className="receipt-row receipt-grand"><strong>Total</strong><strong>{bill.currency} {bill.grand_total}</strong></div>
-    </div>
-    <footer>{bill.paid_at ? `Paid by ${paymentLabel(bill.payment_method)}${bill.payment_reference ? ` · Ref: ${bill.payment_reference}` : ''} · Thank you` : 'Payment pending'}</footer>
-  </article>
+function orderTime(order: ServiceOrder): string {
+  return new Date(order.created_at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
 export function Billing() {
@@ -48,20 +38,20 @@ export function Billing() {
   const [page, setPage] = useState(1)
   const [history, setHistory] = useState<BillingHistory | null>(null)
   const [selected, setSelected] = useState<BillingDetail | null>(null)
-  const [discount, setDiscount] = useState('0')
-  const [method, setMethod] = useState<CheckoutMethod>('cash')
-  const [paymentReference, setPaymentReference] = useState('')
-  const [confirmedPayment, setConfirmedPayment] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [checkoutError, setCheckoutError] = useState('')
   const [message, setMessage] = useState('')
+  /** Bumped when an order is paid so the tables section reloads too. */
+  const [version, setVersion] = useState(0)
+  const previewSeq = useRef(0)
 
   useEffect(() => {
     let active = true
     void api.billingOrders(filter, page).then((result) => {
-      if (active) setHistory(result)
+      if (active) { setHistory(result); setError('') }
     }).catch((caught) => {
-      if (active) setError(caught instanceof Error ? caught.message : 'Could not load order history.')
+      if (active) setError(caught instanceof Error ? caught.message : 'Could not load orders.')
     })
     return () => { active = false }
   }, [filter, page])
@@ -70,56 +60,53 @@ export function Billing() {
     setHistory(await api.billingOrders(filter, page))
   }
 
+  async function refreshAll() {
+    setError('')
+    setVersion((value) => value + 1)
+    try { await refreshHistory() } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not refresh orders.') }
+  }
+
   async function openOrder(id: number) {
     setBusy(true)
     setError('')
+    setCheckoutError('')
     setMessage('')
-    try {
-      const detail = await api.billingOrder(id)
-      setSelected(detail)
-      setDiscount(detail.bill.discount_amount)
-      setMethod('cash')
-      setPaymentReference('')
-      setConfirmedPayment(false)
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not open the bill.')
-    } finally { setBusy(false) }
+    try { setSelected(await api.billingOrder(id)) }
+    catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not open the bill.') }
+    finally { setBusy(false) }
   }
 
-  async function previewBill() {
+  async function preview(discount: string) {
     if (!selected) return
-    setBusy(true)
-    setError('')
+    const id = selected.order.id
+    const mine = ++previewSeq.current
+    setCheckoutError('')
     try {
-      setSelected(await api.billingOrder(selected.order.id, discount))
+      const detail = await api.billingOrder(id, discount)
+      if (mine === previewSeq.current) setSelected((current) => current?.order.id === id ? detail : current)
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not preview the bill.')
-    } finally { setBusy(false) }
+      if (mine === previewSeq.current) setCheckoutError(caught instanceof Error ? caught.message : 'Could not update the total.')
+      throw caught
+    }
   }
 
-  async function recordPayment(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!selected || Number(discount) !== Number(selected.bill.discount_amount)) return
-    if (method !== 'cash' && !confirmedPayment) return
-    if (!window.confirm(`Record ${selected.bill.currency} ${selected.bill.grand_total} by ${paymentLabel(method)} for order #${selected.order.id}?`)) return
+  async function pay({ method, discount, reference }: PaymentChoice) {
+    if (!selected) return
+    const current = selected
+    previewSeq.current++
     setBusy(true)
-    setError('')
-    setMessage('')
+    setCheckoutError('')
     try {
-      const detail = await api.payOrder(selected.order.id, method, discount, selected.bill.grand_total, paymentReference.trim() || null)
+      const detail = await api.payOrder(current.order.id, method, discount, current.bill.grand_total, reference)
       setSelected(detail)
-      setMessage(`Payment recorded. Receipt ${detail.bill.number} is ready to print.`)
+      setMessage(`Receipt ${detail.bill.number} is ready to save or share.`)
+      setVersion((value) => value + 1)
       void refreshHistory().catch(() => {})
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
-        try {
-          setSelected(await api.billingOrder(selected.order.id, discount))
-          setConfirmedPayment(false)
-        } catch {
-          // Keep the payment error visible if the refreshed bill cannot load.
-        }
+        try { setSelected(await api.billingOrder(current.order.id, discount)) } catch { /* keep the payment error visible */ }
       }
-      setError(caught instanceof Error ? caught.message : 'Could not record payment.')
+      setCheckoutError(caught instanceof Error ? caught.message : 'Could not record the payment.')
     } finally { setBusy(false) }
   }
 
@@ -127,59 +114,91 @@ export function Billing() {
     if (next === filter && page === 1) return
     setFilter(next)
     setPage(1)
-    setSelected(null)
     setHistory(null)
     setError('')
   }
 
-  return <div className="section-stack">
-    <div className="section-heading"><div><p className="eyebrow">CHECKOUT</p><h1>Billing & history</h1></div><p>Find an order, record its payment, and print its receipt.</p></div>
-    {error && <div className="notice error-message" role="alert">{error}</div>}
-    {message && <div className="notice success-message" role="status">{message}</div>}
-    <TableCheckout onPaid={refreshHistory} onSelect={() => setSelected(null)} selectedOrderId={selected?.order.id ?? null} />
-    <div className="billing-grid">
-      <section className="panel billing-history">
-        <div className="panel-heading"><h2>Orders</h2><span className="count">{history?.total ?? 0}</span></div>
-        <div className="service-mode-tabs" role="group" aria-label="Payment filter">
-          {(['all', 'unpaid', 'paid'] as const).map((choice) => <button key={choice} type="button" className={filter === choice ? 'active' : ''} onClick={() => changeFilter(choice)}>{choice[0].toUpperCase() + choice.slice(1)}</button>)}
+  function changePage(next: number) {
+    setPage(next)
+    setHistory(null)
+  }
+
+  return <div className="grid grid-cols-[minmax(0,1fr)] gap-8">
+    <header className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <p className="text-[13px] text-fg-muted">Checkout</p>
+        <h1 className={pageTitle}>Billing</h1>
+        <p className={pageLead}>Take payment, look back at past orders, and share receipts.</p>
+      </div>
+      <Button variant="secondary" leadingIcon={<RefreshCw />} onClick={() => void refreshAll()}>Refresh</Button>
+    </header>
+
+    {error && <AlertBanner variant="danger" title="Something went wrong" dismissible onOpenChange={(open) => { if (!open) setError('') }}>{error}</AlertBanner>}
+
+    <TableCheckout onPaid={refreshHistory} version={version} />
+
+    <section className="grid gap-4" aria-labelledby="orders-title">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 id="orders-title" className="text-base font-semibold leading-6">Orders</h2>
+          <p className="text-[13px] leading-5 text-fg-muted">Tap an order to see its bill, take payment, or get the receipt.</p>
         </div>
-        {!history && !error && <p>Loading orders…</p>}
-        {history?.orders.length === 0 && <p className="empty-note">No orders in this view.</p>}
-        <div className="billing-order-list">
-          {history?.orders.map((order) => <button type="button" key={order.id} className={`billing-order${selected?.order.id === order.id ? ' active' : ''}`} onClick={() => void openOrder(order.id)} disabled={busy}>
-            <span><strong>#{order.id} · {order.order_type === 'takeaway' ? `Takeaway${order.pickup_name ? ` · ${order.pickup_name}` : ''}` : `Table ${order.table_label ?? '?'}`}</strong><small>{new Date(order.created_at).toLocaleString()} · {order.status}</small></span>
-            <span><strong>{order.currency} {order.grand_total ?? order.total}</strong><small>{order.paid_at ? 'Paid' : 'Unpaid'}</small></span>
-          </button>)}
-        </div>
-        {history && history.pages > 1 && <div className="billing-pages">
-          <Button variant="secondary" isDisabled={page <= 1} onPress={() => { setPage((value) => value - 1); setHistory(null) }}>Previous</Button>
-          <span>Page {page} of {history.pages}</span>
-          <Button variant="secondary" isDisabled={page >= history.pages} onPress={() => { setPage((value) => value + 1); setHistory(null) }}>Next</Button>
-        </div>}
-      </section>
-      <section className="panel billing-detail">
-        {!selected && <div className="billing-empty"><h2>Select an order</h2><p>Choose any order, including one already served, to review its bill.</p></div>}
-        {selected && <>
-          <div className="panel-heading"><h2>Order #{selected.order.id}</h2><span className={`order-status ${selected.order.status}`}>{selected.order.status}</span></div>
-          <Receipt detail={selected} />
-          {!selected.bill.paid_at ? <form className="billing-checkout" onSubmit={(event) => void recordPayment(event)}>
-            <label className="field">Discount ({selected.bill.currency})<input type="number" min="0" max={selected.bill.subtotal} step="0.01" value={discount} onChange={(event) => setDiscount(event.target.value)} required /></label>
-            <label className="field">Payment method<select value={method} onChange={(event) => { setMethod(event.target.value as CheckoutMethod); setConfirmedPayment(false) }}><option value="cash">Cash</option><option value="card">Card terminal</option><option value="qr">QR payment</option></select></label>
-            {method === 'qr' && <div className="payment-instructions">
-              {selected.bill.payment_qr_available ? <img src="/api/v1/business/payment-qr" alt="Scan this business payment QR" /> : <p>Use the business's bank-issued QR standee. An owner can upload it in Business settings to show it here.</p>}
-              <strong>Ask the customer to pay {selected.bill.currency} {selected.bill.grand_total}.</strong>
-              <p>Verify the payment in the provider app before recording it.</p>
-            </div>}
-            {method === 'card' && <p className="payment-instructions">Charge {selected.bill.currency} {selected.bill.grand_total} on the card terminal, then verify its approved result before recording payment.</p>}
-            {method !== 'cash' && <>
-              <label className="field billing-reference">Transaction reference (optional)<input value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} maxLength={100} placeholder="From terminal or bank app" /></label>
-              <label className="billing-confirm"><input type="checkbox" checked={confirmedPayment} onChange={(event) => setConfirmedPayment(event.target.checked)} required /> I verified the payment in the terminal or provider app.</label>
-            </>}
-            <div className="billing-actions"><Button type="button" variant="secondary" isDisabled={busy} onPress={() => void previewBill()}>Preview total</Button><Button type="submit" isDisabled={busy || Number(discount) !== Number(selected.bill.discount_amount) || (method !== 'cash' && !confirmedPayment)}>Record payment</Button></div>
-          </form> : <div className="billing-actions"><Button isDisabled={busy} onPress={() => window.print()}>Print receipt</Button></div>}
-        </>}
-      </section>
-    </div>
-    {selected?.bill.paid_at && createPortal(<div className="receipt-print"><Receipt detail={selected} /></div>, document.body)}
+        <Tabs label="Show orders" variant="pill" items={filterTabs.map(({ value, label }) => ({ value, label }))} value={filter} onValueChange={(value) => changeFilter(value as Filter)} />
+      </div>
+
+      {!history && !error && <SkeletonLayout layout="list" rows={4} label="Loading orders" />}
+      {history?.orders.length === 0 && <EmptyState variant="first-use" title={emptyCopy[filter].title} description={emptyCopy[filter].description} />}
+      {history && history.orders.length > 0 && <>
+        <p className="text-[13px] text-fg-muted" aria-live="polite">{history.total} {history.total === 1 ? 'order' : 'orders'}</p>
+        <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {history.orders.map((order) => {
+            const paid = order.paid_at !== null
+            return <li key={order.id}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void openOrder(order.id)}
+                aria-label={`Open the bill for order ${order.id}, ${orderDestination(order)}, ${paid ? 'paid' : 'waiting for payment'}`}
+                className="flex w-full items-center gap-3 rounded-[16px] bg-surface p-4 text-left shadow-[var(--shadow-control)] outline-none transition-shadow hover:shadow-[var(--shadow-card)] focus-visible:ring-2 focus-visible:ring-[var(--select)] focus-visible:ring-offset-2 disabled:opacity-60"
+              >
+                <span className="hidden size-10 flex-none place-items-center rounded-full bg-subtle text-fg-muted min-[360px]:grid" aria-hidden="true">
+                  {order.order_type === 'takeaway' ? <ShoppingBag size={18} /> : <UtensilsCrossed size={18} />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-semibold leading-5">{orderDestination(order)}</span>
+                  <span className="mt-0.5 block truncate text-xs leading-4 text-fg-muted">#{order.id} · {orderTime(order)}</span>
+                  <span className="mt-0.5 block truncate text-xs leading-4 text-fg-muted">{statusNames[order.status]}</span>
+                </span>
+                <span className="flex flex-none flex-col items-end gap-1.5">
+                  <span className="text-[15px] font-semibold tabular-nums">{order.currency} {order.grand_total ?? order.total}</span>
+                  <Badge tone={paid ? 'success' : 'warning'} dot>{paid ? 'Paid' : 'Unpaid'}</Badge>
+                </span>
+              </button>
+            </li>
+          })}
+        </ul>
+      </>}
+      {history && history.pages > 1 && <nav className="flex items-center justify-between gap-3" aria-label="Pages of orders">
+        <Button variant="secondary" size="sm" leadingIcon={<ChevronLeft />} disabled={page <= 1} onClick={() => changePage(page - 1)}>Previous</Button>
+        <span className="text-[13px] text-fg-muted">Page {page} of {history.pages}</span>
+        <Button variant="secondary" size="sm" trailingIcon={<ChevronRight />} disabled={page >= history.pages} onClick={() => changePage(page + 1)}>Next</Button>
+      </nav>}
+    </section>
+
+    {selected && <CheckoutSheet
+      title={orderDestination(selected.order)}
+      description={`Order #${selected.order.id} · ${orderTime(selected.order)}`}
+      onClose={() => { previewSeq.current++; setSelected(null); setMessage(''); setCheckoutError('') }}
+      receipt={receiptOfOrder({ items: selected.order.items, bill: selected.bill })}
+      bill={selected.bill}
+      formKey={selected.order.id}
+      subject={`order #${selected.order.id}`}
+      busy={busy}
+      error={checkoutError}
+      success={message}
+      warning={selected.online_issue}
+      onPreview={preview}
+      onRecord={pay}
+    />}
   </div>
 }

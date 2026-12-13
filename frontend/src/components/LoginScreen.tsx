@@ -1,6 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { Button } from '@heroui/react'
+import { Mail } from 'lucide-react'
 import { api, type StaffUser } from '../api'
+import { AlertBanner } from './uistacks/alert-banner'
+import { Button } from './uistacks/button'
+import { Input } from './uistacks/input'
+import { PasswordInput } from './uistacks/password-input'
+import { card, pageTitle } from './ui'
 
 export function LoginScreen({ onLogin }: { onLogin: (user: StaffUser) => Promise<void> }) {
   const [email, setEmail] = useState('')
@@ -23,21 +28,42 @@ export function LoginScreen({ onLogin }: { onLogin: (user: StaffUser) => Promise
   }
 
   return (
-    <div className="login-page">
-      <form className="panel login-card" onSubmit={(event) => void submit(event)}>
-        <div className="brand-mark">F&B</div>
-        <p className="eyebrow">STAFF ACCESS</p>
-        <h1>Welcome back</h1>
-        <p>Sign in to your restaurant workspace.</p>
-        <label className="field">Email
-          <input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required />
-        </label>
-        <label className="field">Password
-          <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-        </label>
-        <Button type="submit" isDisabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
-        {error && <span className="error-message" role="alert">{error}</span>}
+    <main className="grid min-h-dvh place-items-center bg-subtle px-4 py-8 text-fg">
+      <form className={`${card} grid w-full min-w-0 max-w-[420px] gap-5 p-6 sm:p-8`} onSubmit={(event) => void submit(event)}>
+        <div className="grid justify-items-center gap-3 text-center">
+          <span className="grid size-12 place-items-center rounded-[16px] bg-select-soft text-[var(--select)]" aria-hidden="true">
+            <img src="/cafe-logo.png" className="size-full rounded-[16px] object-cover" alt="" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[13px] text-fg-muted">Staff access</p>
+            <h1 className={pageTitle}>Welcome back</h1>
+            <p className="mt-1 text-sm leading-5 text-fg-muted">Sign in to your restaurant workspace.</p>
+          </div>
+        </div>
+
+        {error && <AlertBanner variant="danger" title="Could not sign in">{error}</AlertBanner>}
+
+        <Input
+          label="Email"
+          type="email"
+          leadingIcon={<Mail />}
+          autoComplete="username"
+          placeholder="name@example.com"
+          value={email}
+          onValueChange={setEmail}
+          required
+        />
+        <PasswordInput
+          label="Password"
+          placeholder="Your password"
+          autoComplete="current-password"
+          meter={false}
+          value={password}
+          onValueChange={setPassword}
+          required
+        />
+        <Button type="submit" size="xl" className="w-full" loading={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
       </form>
-    </div>
+    </main>
   )
 }

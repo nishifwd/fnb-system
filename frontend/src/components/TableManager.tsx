@@ -1,7 +1,20 @@
-import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react'
-import { Button } from '@heroui/react'
-import { api, type DiningTable, type FloorArea, type FloorLayout, type TableInput } from '../api'
+import { useEffect, useState } from 'react'
+import { Pencil, Plus, QrCode, Trash2, Users } from 'lucide-react'
+import { api, type DiningTable, type AreaInput, type FloorArea, type FloorLayout, type TableInput, tableName } from '../api'
+import { isPlaced, sortTables } from '../tables'
+import { AddTablesPanel } from './AddTablesPanel'
+import { AreaFormSheet } from './AreaFormSheet'
+import { FloorPlanEditor, type EntrancePosition } from './FloorPlanEditor'
+import { TableFormSheet } from './TableFormSheet'
 import { TableQrCard } from './TableQrCard'
+import { seatsLabel, tableInput, nextRotation, type Bounds } from './TableFloorParts'
+import { AlertBanner } from './uistacks/alert-banner'
+import { Badge } from './uistacks/badge'
+import { Button } from './uistacks/button'
+import { EmptyState } from './uistacks/empty-state'
+import { IconButton } from './uistacks/icon-button'
+import { Tabs } from './uistacks/tabs'
+import { card, pageLead, pageTitle } from './ui'
 
 type Props = {
   areas: FloorArea[]
@@ -10,135 +23,76 @@ type Props = {
   onChanged: () => Promise<void>
 }
 
-type Position = { id: number, x: number, y: number }
-type Bounds = { id: number, x: number, y: number, width: number, height: number }
-type EntrancePosition = { x: string, y: string }
+type View = 'grid' | 'floor'
+type TableSheetState = { key: number, open: boolean, table: DiningTable | null, defaultAreaId: number | null }
+type AreaSheetState = { key: number, open: boolean, area: FloorArea | null }
 
-function areaBounds(area: FloorArea): Bounds {
-  return { id: area.id, x: Number(area.position_x), y: Number(area.position_y), width: Number(area.width), height: Number(area.height) }
-}
-
-function nextRotation(rotation: DiningTable['rotation']): DiningTable['rotation'] {
-  return ((rotation + 90) % 360) as DiningTable['rotation']
-}
-
-function tableFootprint(shape: DiningTable['shape'], rotation: DiningTable['rotation']) {
-  if (shape !== 'rectangle') return { width: 60, height: 60 }
-  return rotation === 90 || rotation === 270
-    ? { width: 54, height: 96 }
-    : { width: 96, height: 54 }
-}
-
-function tableInput(table: DiningTable): TableInput {
-  return {
-    floor_area_id: table.floor_area_id,
-    label: table.label,
-    capacity: table.capacity,
-    shape: table.shape,
-    rotation: table.rotation,
-    position_x: Number(table.position_x),
-    position_y: Number(table.position_y),
-  }
-}
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
 export function TableManager({ areas, layout, tables, onChanged }: Props) {
-  const boardRef = useRef<HTMLDivElement>(null)
-  const qrCardRef = useRef<HTMLDivElement>(null)
-  const draggingId = useRef<number | null>(null)
-  const areaDrag = useRef<{ area: FloorArea, mode: 'move' | 'resize', startX: number, startY: number } | null>(null)
-  const draftBoundsRef = useRef<Bounds | null>(null)
-  const draftPositionRef = useRef<Position | null>(null)
-  const entranceDrag = useRef<{ initial: EntrancePosition, current: EntrancePosition, grabX: number, grabY: number } | null>(null)
-  const [draftPosition, setDraftPosition] = useState<Position | null>(null)
-  const [draftBounds, setDraftBounds] = useState<Bounds | null>(null)
+  const [view, setView] = useState<View>('grid')
   const [selectedAreaId, setSelectedAreaId] = useState<number | null>(areas[0]?.id ?? null)
-  const [showAreaForm, setShowAreaForm] = useState(false)
-  const [areaEditingId, setAreaEditingId] = useState<number | null>(null)
-  const [areaName, setAreaName] = useState('')
-  const [areaOrder, setAreaOrder] = useState('0')
-  const [areaX, setAreaX] = useState('65')
-  const [areaY, setAreaY] = useState('0')
-  const [areaWidth, setAreaWidth] = useState('35')
-  const [areaHeight, setAreaHeight] = useState('100')
-  const [entranceX, setEntranceX] = useState(layout.entrance_x)
-  const [entranceY, setEntranceY] = useState(layout.entrance_y)
-  const [tableId, setTableId] = useState<number | null>(null)
-  const [tableAreaId, setTableAreaId] = useState(String(areas[0]?.id ?? ''))
-  const [label, setLabel] = useState('')
-  const [capacity, setCapacity] = useState('2')
-  const [shape, setShape] = useState<TableInput['shape']>('round')
-  const [rotation, setRotation] = useState<DiningTable['rotation']>(0)
-  const [positionX, setPositionX] = useState('10')
-  const [positionY, setPositionY] = useState('10')
+  const [selectedTableId, setSelectedTableId] = useState<number | null>(null)
+  const [tableSheet, setTableSheet] = useState<TableSheetState>({ key: 0, open: false, table: null, defaultAreaId: null })
+  const [areaSheet, setAreaSheet] = useState<AreaSheetState>({ key: 0, open: false, area: null })
   const [busy, setBusy] = useState(false)
+  const [addingTables, setAddingTables] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [qrTableId, setQrTableId] = useState<number | null>(null)
+  const [qrOpen, setQrOpen] = useState(false)
   const [createdQrTable, setCreatedQrTable] = useState<DiningTable | null>(null)
+  const [occupied, setOccupied] = useState<Set<number> | null>(null)
 
   useEffect(() => {
-    if (qrTableId === null) return
-    const frame = requestAnimationFrame(() => qrCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-    return () => cancelAnimationFrame(frame)
-  }, [qrTableId])
+    let active = true
+    api.serviceCatalog()
+      .then((catalog) => { if (active) setOccupied(new Set(catalog.tables.filter((table) => table.visit !== null).map((table) => table.id))) })
+      .catch(() => { /* Occupancy is a nicety: without it the cards just omit the badge. */ })
+    return () => { active = false }
+  }, [tables])
 
-  const selectedArea = areas.find((area) => area.id === selectedAreaId)
-  const visibleTables = tables
+  const activeAreaId = areas.some((area) => area.id === selectedAreaId) ? selectedAreaId : (areas[0]?.id ?? null)
+  const sortedTables = sortTables(tables)
+  const unplacedCount = tables.filter((table) => !isPlaced(table)).length
   const qrTable = tables.find((table) => table.id === qrTableId) ?? (createdQrTable?.id === qrTableId ? createdQrTable : null)
+  const formOpen = tableSheet.open || areaSheet.open
 
-  function resetTableForm(areaId = selectedAreaId) {
-    setTableId(null)
-    setTableAreaId(String(areaId ?? ''))
-    setLabel('')
-    setCapacity('2')
-    setShape('round')
-    setRotation(0)
-    setPositionX('10')
-    setPositionY('10')
-  }
-
-  function editTable(table: DiningTable) {
-    setSelectedAreaId(table.floor_area_id)
-    setTableId(table.id)
-    setTableAreaId(String(table.floor_area_id))
-    setLabel(table.label)
-    setCapacity(String(table.capacity))
-    setShape(table.shape)
-    setRotation(table.rotation)
-    setPositionX(table.position_x)
-    setPositionY(table.position_y)
+  function openTableSheet(table: DiningTable | null = null, defaultAreaId: number | null = null) {
     setError('')
-    setMessage('')
+    setTableSheet((current) => ({ key: current.key + 1, open: true, table, defaultAreaId }))
   }
 
-  function openAreaForm(area?: FloorArea) {
-    setAreaEditingId(area?.id ?? null)
-    setAreaName(area?.name ?? '')
-    setAreaOrder(String(area?.sort_order ?? areas.length))
-    setAreaX(area?.position_x ?? '65')
-    setAreaY(area?.position_y ?? '0')
-    setAreaWidth(area?.width ?? '35')
-    setAreaHeight(area?.height ?? '100')
-    setShowAreaForm(true)
+  function closeTableSheet() {
+    setTableSheet((current) => ({ ...current, open: false }))
     setError('')
-    setMessage('')
   }
 
-  async function saveArea(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function openAreaSheet(area: FloorArea | null = null) {
+    setError('')
+    setAreaSheet((current) => ({ key: current.key + 1, open: true, area }))
+  }
+
+  function closeAreaSheet() {
+    setAreaSheet((current) => ({ ...current, open: false }))
+    setError('')
+  }
+
+  function showQr(table: DiningTable) {
+    setQrTableId(table.id)
+    setQrOpen(true)
+  }
+
+  async function saveArea(input: AreaInput, id?: number) {
     setBusy(true)
     setError('')
     setMessage('')
     try {
-      const saved = await api.saveArea({
-        name: areaName.trim(), sort_order: Number(areaOrder),
-        position_x: Number(areaX), position_y: Number(areaY),
-        width: Number(areaWidth), height: Number(areaHeight),
-      }, areaEditingId ?? undefined)
+      const saved = await api.saveArea(input, id)
       await onChanged()
       setSelectedAreaId(saved.id)
-      resetTableForm(saved.id)
-      setShowAreaForm(false)
+      setSelectedTableId(null)
+      setAreaSheet((current) => ({ ...current, open: false }))
       setMessage('Area saved.')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save area.')
@@ -156,7 +110,7 @@ export function TableManager({ areas, layout, tables, onChanged }: Props) {
       await onChanged()
       const fallbackArea = areas.find((candidate) => candidate.id !== area.id)
       setSelectedAreaId(fallbackArea?.id ?? null)
-      resetTableForm(fallbackArea?.id ?? null)
+      setSelectedTableId(null)
       setMessage('Area deleted.')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not delete area.')
@@ -165,33 +119,25 @@ export function TableManager({ areas, layout, tables, onChanged }: Props) {
     }
   }
 
-  async function saveTable(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const isNewTable = tableId === null
+  async function saveTable(input: TableInput, id?: number) {
+    const isNewTable = id === undefined
     setBusy(true)
     setError('')
     setMessage('')
     try {
-      const saved = await api.saveTable({
-        floor_area_id: Number(tableAreaId),
-        label: label.trim(),
-        capacity: Number(capacity),
-        shape,
-        rotation,
-        position_x: Number(positionX),
-        position_y: Number(positionY),
-      }, tableId ?? undefined)
-      setSelectedAreaId(saved.floor_area_id)
-      resetTableForm(saved.floor_area_id)
+      const saved = await api.saveTable(input, id)
+      if (saved.floor_area_id !== null) setSelectedAreaId(saved.floor_area_id)
+      setTableSheet((current) => ({ ...current, open: false }))
       if (isNewTable) {
         setCreatedQrTable(saved)
         setQrTableId(saved.id)
+        setQrOpen(true)
       }
-      setMessage(isNewTable ? 'Table added. Its customer QR is ready to print below.' : 'Table saved.')
+      setMessage(isNewTable ? 'Table added. Its customer QR is ready to print.' : 'Table saved.')
       try {
         await onChanged()
       } catch {
-        setError('Table saved, but the list could not refresh. Its QR is available below; reload the page to update the list.')
+        setError('Table saved, but the list could not refresh. Its QR is available; reload the page to update the list.')
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save table.')
@@ -201,13 +147,13 @@ export function TableManager({ areas, layout, tables, onChanged }: Props) {
   }
 
   async function removeTable(table: DiningTable) {
-    if (!window.confirm(`Delete table ${table.label}?`)) return
+    if (!window.confirm(`Delete ${tableName(table.label)}?`)) return
     setBusy(true)
     setError('')
     try {
       await api.deleteTable(table.id)
       await onChanged()
-      if (tableId === table.id) resetTableForm()
+      if (selectedTableId === table.id) setSelectedTableId(null)
       setMessage('Table deleted.')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not delete table.')
@@ -222,7 +168,6 @@ export function TableManager({ areas, layout, tables, onChanged }: Props) {
     try {
       const updated = await api.saveTable({ ...tableInput(table), rotation: nextRotation(table.rotation) }, table.id)
       await onChanged()
-      if (tableId === table.id) setRotation(updated.rotation)
       setMessage(`${table.label} rotated to ${updated.rotation}°.`)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not rotate table.')
@@ -231,7 +176,51 @@ export function TableManager({ areas, layout, tables, onChanged }: Props) {
     }
   }
 
-  async function persistEntrance(position: EntrancePosition, rollback?: EntrancePosition) {
+  async function placeTable(table: DiningTable, areaId: number) {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      await api.saveTable({ ...tableInput(table), floor_area_id: areaId, position_x: 10, position_y: 10 }, table.id)
+      await onChanged()
+      setSelectedTableId(table.id)
+      setMessage(`${table.label} is on the floor plan. Drag it where you want it.`)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not place table.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function moveTable(table: DiningTable, x: number, y: number) {
+    setBusy(true)
+    setError('')
+    try {
+      await api.saveTable({ ...tableInput(table), position_x: x, position_y: y }, table.id)
+      await onChanged()
+      setMessage('Table position saved.')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not move table.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function resizeArea(area: FloorArea, bounds: Bounds) {
+    setBusy(true)
+    setError('')
+    try {
+      await api.saveArea({ name: area.name, sort_order: area.sort_order, position_x: bounds.x, position_y: bounds.y, width: bounds.width, height: bounds.height }, area.id)
+      await onChanged()
+      setMessage(`${area.name} layout saved.`)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not move area.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveEntrance(position: EntrancePosition) {
     setBusy(true)
     setError('')
     setMessage('')
@@ -239,273 +228,154 @@ export function TableManager({ areas, layout, tables, onChanged }: Props) {
       await api.saveLayout({ entrance_x: position.x, entrance_y: position.y })
       await onChanged()
       setMessage('Entrance saved.')
+      return true
     } catch (caught) {
-      if (rollback) {
-        setEntranceX(rollback.x)
-        setEntranceY(rollback.y)
-      }
       setError(caught instanceof Error ? caught.message : 'Could not save entrance.')
+      return false
     } finally {
-      setBusy(false)
-    }
-  }
-
-  function saveEntrance(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    void persistEntrance({ x: entranceX, y: entranceY })
-  }
-
-  function beginEntranceDrag(event: PointerEvent<HTMLButtonElement>) {
-    if (busy) return
-    const position = { x: entranceX, y: entranceY }
-    const marker = event.currentTarget.getBoundingClientRect()
-    entranceDrag.current = {
-      initial: position,
-      current: position,
-      grabX: event.clientX - marker.left - marker.width / 2,
-      grabY: event.clientY - marker.top - marker.height / 2,
-    }
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  function moveEntranceDrag(event: PointerEvent<HTMLButtonElement>) {
-    if (!entranceDrag.current || !boardRef.current) return
-    const board = boardRef.current.getBoundingClientRect()
-    const marker = event.currentTarget.getBoundingClientRect()
-    const halfWidth = marker.width / 2
-    const halfHeight = marker.height / 2
-    const centerX = Math.max(halfWidth, Math.min(board.width - halfWidth, event.clientX - board.left - entranceDrag.current.grabX))
-    const centerY = Math.max(halfHeight, Math.min(board.height - halfHeight, event.clientY - board.top - entranceDrag.current.grabY))
-    const next = {
-      x: String(Math.round(centerX / board.width * 10000) / 100),
-      y: String(Math.round(centerY / board.height * 10000) / 100),
-    }
-    entranceDrag.current.current = next
-    setEntranceX(next.x)
-    setEntranceY(next.y)
-  }
-
-  function endEntranceDrag() {
-    const drag = entranceDrag.current
-    entranceDrag.current = null
-    if (!drag || (drag.current.x === drag.initial.x && drag.current.y === drag.initial.y)) return
-    void persistEntrance(drag.current, drag.initial)
-  }
-
-  function cancelEntranceDrag() {
-    if (entranceDrag.current) {
-      setEntranceX(entranceDrag.current.initial.x)
-      setEntranceY(entranceDrag.current.initial.y)
-    }
-    entranceDrag.current = null
-  }
-
-  function beginAreaDrag(event: PointerEvent<HTMLElement>, area: FloorArea, mode: 'move' | 'resize') {
-    if (busy) return
-    setSelectedAreaId(area.id)
-    resetTableForm(area.id)
-    areaDrag.current = { area, mode, startX: event.clientX, startY: event.clientY }
-    draftBoundsRef.current = areaBounds(area)
-    setDraftBounds(draftBoundsRef.current)
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  function moveAreaDrag(event: PointerEvent<HTMLElement>) {
-    if (!areaDrag.current || !boardRef.current) return
-    const { area, mode, startX, startY } = areaDrag.current
-    const initial = areaBounds(area)
-    const board = boardRef.current.getBoundingClientRect()
-    const dx = Math.round(((event.clientX - startX) / board.width) * 100)
-    const dy = Math.round(((event.clientY - startY) / board.height) * 100)
-    if (mode === 'move') {
-      draftBoundsRef.current = { ...initial, x: Math.max(0, Math.min(100 - initial.width, initial.x + dx)), y: Math.max(0, Math.min(100 - initial.height, initial.y + dy)) }
-    } else {
-      draftBoundsRef.current = { ...initial, width: Math.max(10, Math.min(100 - initial.x, initial.width + dx)), height: Math.max(10, Math.min(100 - initial.y, initial.height + dy)) }
-    }
-    setDraftBounds(draftBoundsRef.current)
-  }
-
-  async function endAreaDrag() {
-    const nextBounds = draftBoundsRef.current
-    if (!areaDrag.current || !nextBounds) return
-    const { area } = areaDrag.current
-    areaDrag.current = null
-    if (nextBounds.x === Number(area.position_x) && nextBounds.y === Number(area.position_y) && nextBounds.width === Number(area.width) && nextBounds.height === Number(area.height)) {
-      setDraftBounds(null)
-      draftBoundsRef.current = null
-      return
-    }
-    setBusy(true)
-    setError('')
-    try {
-      await api.saveArea({ name: area.name, sort_order: area.sort_order, position_x: nextBounds.x, position_y: nextBounds.y, width: nextBounds.width, height: nextBounds.height }, area.id)
-      await onChanged()
-      setMessage(`${area.name} layout saved.`)
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not move area.')
-    } finally {
-      setDraftBounds(null)
-      draftBoundsRef.current = null
-      setBusy(false)
-    }
-  }
-
-  function handlePointerDown(event: PointerEvent<HTMLButtonElement>, table: DiningTable) {
-    if (busy) return
-    editTable(table)
-    draggingId.current = table.id
-    draftPositionRef.current = null
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  function handlePointerMove(event: PointerEvent<HTMLButtonElement>, table: DiningTable) {
-    if (draggingId.current !== table.id || !boardRef.current) return
-    const zone = event.currentTarget.parentElement
-    if (!zone) return
-    const bounds = zone.getBoundingClientRect()
-    const footprint = tableFootprint(table.shape, table.rotation)
-    const maxX = Math.max(0, (1 - footprint.width / bounds.width) * 100)
-    const maxY = Math.max(0, (1 - footprint.height / bounds.height) * 100)
-    const x = Math.max(0, Math.min(maxX, Math.round(((event.clientX - bounds.left - footprint.width / 2) / bounds.width) * 100)))
-    const y = Math.max(0, Math.min(maxY, Math.round(((event.clientY - bounds.top - footprint.height / 2) / bounds.height) * 100)))
-    const nextPosition = { id: table.id, x, y }
-    draftPositionRef.current = nextPosition
-    setDraftPosition(nextPosition)
-  }
-
-  async function handlePointerUp(table: DiningTable) {
-    if (draggingId.current !== table.id) return
-    draggingId.current = null
-    const position = draftPositionRef.current
-    if (!position || position.id !== table.id) return
-    setBusy(true)
-    setError('')
-    try {
-      await api.saveTable({ ...tableInput(table), position_x: position.x, position_y: position.y }, table.id)
-      await onChanged()
-      setPositionX(String(position.x))
-      setPositionY(String(position.y))
-      setMessage('Table position saved.')
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not move table.')
-    } finally {
-      setDraftPosition(null)
-      draftPositionRef.current = null
       setBusy(false)
     }
   }
 
   return (
-    <div className="section-stack">
-      <div className="section-heading">
-        <div><p className="eyebrow">YOUR FLOOR</p><h1>Tables & layout</h1></div>
-        <p>Design one floor plan with Indoor, Outdoor, and any other areas you need.</p>
-      </div>
-      {error && <div className="notice error-message" role="alert">{error}</div>}
-      {message && <div className="notice success-message" role="status">{message}</div>}
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[13px] text-fg-muted">Your floor</p>
+          <h1 className={pageTitle}>Tables</h1>
+          <p className={pageLead}>Add your tables first, then print a QR code for each. A floor plan is optional.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => openTableSheet(null, view === 'floor' ? activeAreaId : null)}>Add one table</Button>
+          <Button leadingIcon={<Plus />} onClick={() => setAddingTables(true)}>Add tables</Button>
+        </div>
+      </header>
 
-      <section className="panel area-panel" aria-label="Floor areas">
-        <div className="area-tabs"><strong>Design areas</strong><button type="button" className="area-add" onClick={() => openAreaForm()}>+ Add area</button></div>
-        <div className="area-summary">{areas.map((area) => <button key={area.id} type="button" className={selectedAreaId === area.id ? 'active' : ''} onClick={() => { setSelectedAreaId(area.id); resetTableForm(area.id) }}>{area.name} <small>{tables.filter((table) => table.floor_area_id === area.id).length} tables</small></button>)}</div>
-        {selectedArea && !showAreaForm && <div className="area-toolbar"><span>{selectedArea.name} selected · drag open space to move, or the corner to resize</span><div><button type="button" onClick={() => openAreaForm(selectedArea)}>Edit size & position</button><button type="button" disabled={areas.length === 1 || busy} onClick={() => void removeArea(selectedArea)}>Delete area</button></div></div>}
-        {showAreaForm && (
-          <form className="area-form" onSubmit={(event) => void saveArea(event)}>
-            <label className="field">Area name<input value={areaName} onChange={(event) => setAreaName(event.target.value)} required maxLength={255} placeholder="e.g. Terrace" /></label>
-            <label className="field">Display order<input type="number" min="0" value={areaOrder} onChange={(event) => setAreaOrder(event.target.value)} required /></label>
-            <label className="field">Left (%)<input type="number" min="0" max="90" value={areaX} onChange={(event) => setAreaX(event.target.value)} required /></label>
-            <label className="field">Top (%)<input type="number" min="0" max="90" value={areaY} onChange={(event) => setAreaY(event.target.value)} required /></label>
-            <label className="field">Width (%)<input type="number" min="10" max="100" value={areaWidth} onChange={(event) => setAreaWidth(event.target.value)} required /></label>
-            <label className="field">Height (%)<input type="number" min="10" max="100" value={areaHeight} onChange={(event) => setAreaHeight(event.target.value)} required /></label>
-            <Button type="submit" isDisabled={busy}>{areaEditingId ? 'Save area' : 'Add area'}</Button>
-            <button type="button" className="text-button" onClick={() => setShowAreaForm(false)}>Cancel</button>
-          </form>
-        )}
-        <form className="entrance-form" onSubmit={(event) => void saveEntrance(event)}>
-          <span>Entrance · drag the marker anywhere on the floor plan</span>
-          <label className="field">Left (%)<input type="number" min="0" max="100" step="0.01" value={entranceX} onChange={(event) => setEntranceX(event.target.value)} required /></label>
-          <label className="field">Top (%)<input type="number" min="0" max="100" step="0.01" value={entranceY} onChange={(event) => setEntranceY(event.target.value)} required /></label>
-          <Button type="submit" isDisabled={busy}>Save entrance</Button>
-        </form>
-      </section>
+      {!formOpen && error && <AlertBanner key={error} variant="danger" title="Something went wrong">{error}</AlertBanner>}
+      {message && <AlertBanner key={message} variant="success" title={message} dismissible onOpenChange={(visible) => { if (!visible) setMessage('') }} />}
 
-      <div className="layout-grid">
-        <section className="panel layout-panel">
-          <div className="panel-heading"><h2>Whole floor <span className="count">{tables.length} tables</span></h2><small>Drag areas and tables to arrange</small></div>
-          <div className="floor-board" ref={boardRef} aria-label="Combined restaurant floor plan">
-            {areas.map((area) => {
-              const bounds = draftBounds?.id === area.id ? draftBounds : areaBounds(area)
-              return (
-                <div
-                  key={area.id}
-                  className={`floor-zone${selectedAreaId === area.id ? ' active' : ''}`}
-                  style={{ left: `${bounds.x}%`, top: `${bounds.y}%`, width: `${bounds.width}%`, height: `${bounds.height}%` }}
-                  onPointerDown={(event) => {
-                    if (event.target instanceof HTMLElement && event.target.closest('.floor-table, .zone-resize')) return
-                    beginAreaDrag(event, area, 'move')
-                  }}
-                  onPointerMove={moveAreaDrag}
-                  onPointerUp={() => void endAreaDrag()}
-                  onPointerCancel={() => { areaDrag.current = null; draftBoundsRef.current = null; setDraftBounds(null) }}
-                  onClick={() => setSelectedAreaId(area.id)}
-                >
-                  <span className="zone-heading">{area.name}</span>
-                  {tables.filter((table) => table.floor_area_id === area.id).map((table) => {
-                    const x = draftPosition?.id === table.id ? draftPosition.x : Number(table.position_x)
-                    const y = draftPosition?.id === table.id ? draftPosition.y : Number(table.position_y)
-                    const displayShape = tableId === table.id ? shape : table.shape
-                    const displayRotation = tableId === table.id ? rotation : table.rotation
-                    const footprint = tableFootprint(displayShape, displayRotation)
-                    return (
-                      <button
-                        type="button"
-                        key={table.id}
-                        className={`floor-table shape-${displayShape} rotation-${displayRotation}${tableId === table.id ? ' selected' : ''}`}
-                        style={{ left: `min(${x}%, calc(100% - ${footprint.width}px))`, top: `min(${y}%, calc(100% - ${footprint.height}px))` }}
-                        onClick={(event) => { if (event.detail === 0) editTable(table) }}
-                        onPointerDown={(event) => { setSelectedAreaId(area.id); handlePointerDown(event, table) }}
-                        onPointerMove={(event) => handlePointerMove(event, table)}
-                        onPointerUp={() => void handlePointerUp(table)}
-                        onPointerCancel={() => { draggingId.current = null; draftPositionRef.current = null; setDraftPosition(null) }}
-                        aria-label={`Table ${table.label}, ${table.capacity} seats, rotated ${displayRotation} degrees. Select to edit or drag to move.`}
-                      >
-                        <span className="orientation-marker" aria-hidden="true" />
-                        <strong>{table.label}</strong><small>{table.capacity} seats</small>
-                      </button>
-                    )
-                  })}
-                  <button type="button" className="zone-resize" onPointerDown={(event) => { event.stopPropagation(); beginAreaDrag(event, area, 'resize') }} aria-label={`Resize ${area.name} area`} />
+      <Tabs
+        label="How to see your tables"
+        variant="pill"
+        size="sm"
+        items={[{ value: 'grid', label: 'Tables', count: tables.length }, { value: 'floor', label: 'Floor plan' }]}
+        value={view}
+        onValueChange={(next) => setView(next as View)}
+      />
+
+      {tables.length === 0 && view === 'grid' && (
+        <section className={card} aria-label="Tables">
+          <EmptyState
+            variant="first-use"
+            title="Add your first tables"
+            description="Tell us how many tables you have. Each one gets its own QR code so customers can order from their seat."
+            primaryAction={{ label: 'Add tables', onClick: () => setAddingTables(true), icon: <Plus /> }}
+            secondaryAction={{ label: 'Add one table', onClick: () => openTableSheet() }}
+          />
+        </section>
+      )}
+
+      {view === 'floor' && (
+        <FloorPlanEditor
+          areas={areas}
+          layout={layout}
+          tables={tables}
+          busy={busy}
+          selectedAreaId={activeAreaId}
+          selectedTableId={selectedTableId}
+          onSelectArea={setSelectedAreaId}
+          onSelectTable={setSelectedTableId}
+          onAddArea={() => openAreaSheet()}
+          onEditArea={openAreaSheet}
+          onDeleteArea={(area) => void removeArea(area)}
+          onEditTable={(table) => openTableSheet(table)}
+          onDeleteTable={(table) => void removeTable(table)}
+          onRotateTable={(table) => void rotateSavedTable(table)}
+          onShowQr={showQr}
+          onPlaceTable={(table, areaId) => void placeTable(table, areaId)}
+          onMoveTable={moveTable}
+          onResizeArea={resizeArea}
+          onSaveEntrance={saveEntrance}
+          onShowGrid={() => setView('grid')}
+        />
+      )}
+
+      {view === 'grid' && tables.length > 0 && <>
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-4" aria-label="Tables">
+          {sortedTables.map((table) => {
+            const areaName = areas.find((area) => area.id === table.floor_area_id)?.name
+            const isOccupied = occupied?.has(table.id) ?? false
+            return (
+              <li key={table.id} className={`${card} flex min-w-0 flex-col gap-3 p-4`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="truncate text-lg font-semibold leading-6 tracking-[-0.01em]">{table.label}</h2>
+                    <p className="truncate text-[13px] text-fg-muted">{areaName ?? 'Not on the floor plan'}</p>
+                  </div>
+                  {occupied && <Badge size="sm" tone={isOccupied ? 'warning' : 'success'} dot>{isOccupied ? 'Occupied' : 'Free'}</Badge>}
                 </div>
-              )
-            })}
-            <button type="button" className="entrance-label" style={{ left: `clamp(45px, ${entranceX}%, calc(100% - 45px))`, top: `clamp(15px, ${entranceY}%, calc(100% - 15px))` }} onPointerDown={beginEntranceDrag} onPointerMove={moveEntranceDrag} onPointerUp={endEntranceDrag} onPointerCancel={cancelEntranceDrag} aria-label="Drag entrance anywhere on the floor plan">ENTRANCE</button>
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge icon={<Users />}>{seatsLabel(table.capacity)}</Badge>
+                  {!table.qr_enabled && <Badge tone="warning">Ordering paused</Badge>}
+                </div>
+                <div className="mt-auto flex items-center gap-1 pt-1">
+                  <Button className="min-w-0 flex-1" variant="outline" size="sm" leadingIcon={<QrCode />} disabled={busy} onClick={() => showQr(table)}>QR code</Button>
+                  <IconButton aria-label={`Edit ${table.label}`} variant="ghost" disabled={busy} onClick={() => openTableSheet(table)}><Pencil /></IconButton>
+                  <IconButton aria-label={`Delete ${table.label}`} variant="ghost" className="text-danger-text" disabled={busy} onClick={() => void removeTable(table)}><Trash2 /></IconButton>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+
+        <section className={`${card} flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5`} aria-label="Floor plan">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold">Floor plan <span className="font-normal text-fg-muted">(optional)</span></h2>
+            <p className="mt-0.5 text-[13px] leading-5 text-fg-muted">
+              {areas.length === 0
+                ? 'Draw Indoor, Terrace or other areas and drop your tables into them.'
+                : `${plural(areas.length, 'area', 'areas')}. ${unplacedCount === 0 ? 'All tables are on the plan.' : `${plural(unplacedCount, 'table is', 'tables are')} not on it yet.`}`}
+            </p>
           </div>
+          <Button variant="outline" onClick={() => setView('floor')}>{areas.length === 0 ? 'Set up floor plan' : 'Open floor plan'}</Button>
         </section>
-        <section className="panel table-editor">
-          <div className="panel-heading"><h2>{tableId ? `Edit ${label}` : 'Add table'}</h2></div>
-          <form className="compact-form" onSubmit={(event) => void saveTable(event)}>
-            <label className="field">Table label<input value={label} onChange={(event) => setLabel(event.target.value)} required maxLength={50} placeholder="e.g. T4" /></label>
-            <div className="form-grid">
-              <label className="field">Area<select value={tableAreaId} onChange={(event) => setTableAreaId(event.target.value)} required>{areas.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}</select></label>
-              <label className="field">Seats<input type="number" min="1" max="20" value={capacity} onChange={(event) => setCapacity(event.target.value)} required /></label>
-              <label className="field">Shape<select value={shape} onChange={(event) => setShape(event.target.value as TableInput['shape'])}><option value="round">Round</option><option value="square">Square</option><option value="rectangle">Rectangle</option></select></label>
-              <label className="field">Rotation<select value={rotation} onChange={(event) => setRotation(Number(event.target.value) as DiningTable['rotation'])}><option value={0}>0°</option><option value={90}>90°</option><option value={180}>180°</option><option value={270}>270°</option></select></label>
-              <label className="field">X position (%)<input type="number" min="0" max="100" step="0.01" value={positionX} onChange={(event) => setPositionX(event.target.value)} required /></label>
-              <label className="field">Y position (%)<input type="number" min="0" max="100" step="0.01" value={positionY} onChange={(event) => setPositionY(event.target.value)} required /></label>
-            </div>
-            <div className="rotation-preview"><div className={`preview-table shape-${shape} rotation-${rotation}`}><span className="orientation-marker" aria-hidden="true" />{label || 'Table'}</div><span>{shape === 'rectangle' ? (rotation === 90 || rotation === 270 ? 'Vertical' : 'Horizontal') : shape} · {rotation}°</span><button type="button" className="text-button" onClick={() => setRotation(nextRotation(rotation))}>Rotate 90°</button></div>
-            <div className="form-actions"><Button type="submit" isDisabled={busy || areas.length === 0}>{tableId ? 'Save table' : 'Add table'}</Button>{tableId && <button type="button" className="text-button" onClick={() => resetTableForm()}>Cancel</button>}</div>
-          </form>
-          <div className="list-stack">
-            {visibleTables.map((table) => (
-              <div className="list-row" key={table.id}>
-                <div><strong>{table.label}</strong><small>{areas.find((area) => area.id === table.floor_area_id)?.name ?? 'Area'} · {table.capacity} seats · {table.shape} · {table.rotation}°</small></div>
-                <div className="row-actions"><button type="button" onClick={() => setQrTableId(table.id)} disabled={busy}>Customer QR</button><button type="button" onClick={() => editTable(table)} disabled={busy}>Edit</button><button type="button" onClick={() => void rotateSavedTable(table)} disabled={busy}>Rotate</button><button type="button" onClick={() => void removeTable(table)} disabled={busy}>Delete</button></div>
-              </div>
-            ))}
-          </div>
-          {qrTable && <div ref={qrCardRef} className="table-qr-anchor"><TableQrCard table={qrTable} onChanged={onChanged} onClose={() => { setQrTableId(null); setCreatedQrTable(null) }} /></div>}
-        </section>
-      </div>
+      </>}
+
+      <AddTablesPanel
+        open={addingTables}
+        existingLabels={tables.map((table) => table.label)}
+        onClose={() => setAddingTables(false)}
+        onAdded={async (created) => {
+          setMessage(`${plural(created.length, 'table', 'tables')} added (${created[0]?.label}${created.length > 1 ? ` to ${created[created.length - 1].label}` : ''}). Print their QR codes with the QR code button on each card.`)
+          setError('')
+          await onChanged()
+        }}
+      />
+
+      <TableFormSheet
+        key={`table-${tableSheet.key}`}
+        open={tableSheet.open}
+        table={tableSheet.table}
+        areas={areas}
+        defaultAreaId={tableSheet.defaultAreaId}
+        busy={busy}
+        error={error}
+        onSave={(input, id) => void saveTable(input, id)}
+        onClose={closeTableSheet}
+      />
+
+      <AreaFormSheet
+        key={`area-${areaSheet.key}`}
+        open={areaSheet.open}
+        area={areaSheet.area}
+        areaCount={areas.length}
+        busy={busy}
+        error={error}
+        onSave={(input, id) => void saveArea(input, id)}
+        onClose={closeAreaSheet}
+      />
+
+      {qrTable && <TableQrCard table={qrTable} open={qrOpen} onChanged={onChanged} onClose={() => setQrOpen(false)} />}
     </div>
   )
 }

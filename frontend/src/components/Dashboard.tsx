@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Button } from '@heroui/react'
+import { RefreshCw } from 'lucide-react'
 import { api, type DashboardSummary, type PaymentMethod, type RevenueSummary } from '../api'
+import { AlertBanner } from './uistacks/alert-banner'
+import { Button } from './uistacks/button'
+import { DonutChart } from './uistacks/donut-chart'
+import { EmptyState } from './uistacks/empty-state'
+import { Skeleton } from './uistacks/skeleton'
+import { StatCard } from './uistacks/stat-card'
+import { card, pageLead, pageTitle } from './ui'
 
-function amount(currency: string, value: string): string {
+function amount(currency: string, value: string | number): string {
   return `${currency} ${new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value))}`
 }
 
@@ -10,32 +17,29 @@ function methodLabel(method: PaymentMethod | null): string {
   if (method === 'card') return 'Card terminal'
   if (method === 'qr') return 'QR payment'
   if (method === 'e_wallet') return 'E-wallet'
+  if (method === 'online') return 'Paid online'
   if (method === 'cash') return 'Cash'
   return 'Other'
 }
 
 function CurrencyRevenue({ summary }: { summary: RevenueSummary }) {
-  const total = Number(summary.total)
+  const money = (value: number) => amount(summary.currency, value)
+  const plain = (value: number) => new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
+  const slices = summary.methods
+    .filter((entry) => Number(entry.total) > 0)
+    .map((entry) => ({ label: `${methodLabel(entry.method)} · ${entry.orders} ${entry.orders === 1 ? 'order' : 'orders'}`, value: Number(entry.total) }))
 
-  return <section className="revenue-section" aria-label={`${summary.currency} revenue`}>
-    <div className="revenue-hero">
-      <div><p className="eyebrow">TOTAL COLLECTED · {summary.currency}</p><strong>{amount(summary.currency, summary.total)}</strong><span>All recorded payments</span></div>
-      <span className="revenue-hero-mark" aria-hidden="true">↗</span>
+  return <section className="grid gap-4" aria-label={`${summary.currency} revenue`}>
+    <h2 className="text-base font-semibold tracking-[-0.01em]">{summary.currency}</h2>
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <StatCard label="Total collected" value={Number(summary.total)} format={money} comparison="All recorded payments" />
+      <StatCard label="Last 7 days" value={Number(summary.last_7_days)} format={money} comparison="Rolling 7-day period" />
+      <StatCard label="Last 30 days" value={Number(summary.last_30_days)} format={money} comparison="Rolling 30-day period" />
+      <StatCard label="Paid orders" value={summary.paid_orders} comparison="Included in total collected" />
     </div>
-    <div className="revenue-stats">
-      <div className="revenue-stat"><span>Last 7 days</span><strong>{amount(summary.currency, summary.last_7_days)}</strong><small>Rolling 7-day period</small></div>
-      <div className="revenue-stat"><span>Last 30 days</span><strong>{amount(summary.currency, summary.last_30_days)}</strong><small>Rolling 30-day period</small></div>
-      <div className="revenue-stat"><span>Paid orders</span><strong>{summary.paid_orders}</strong><small>Included in total collected</small></div>
-    </div>
-    <div className="panel revenue-methods">
-      <div className="panel-heading"><h2>By payment method</h2><small>{summary.currency}</small></div>
-      {summary.methods.length === 0
-        ? <p className="empty-note">No payments recorded yet. Paid orders will appear here.</p>
-        : <div className="revenue-method-list">{summary.methods.map((entry) => <div className="revenue-method" key={entry.method ?? 'other'}>
-          <div><strong>{methodLabel(entry.method)}</strong><span>{amount(summary.currency, entry.total)} · {entry.orders} {entry.orders === 1 ? 'order' : 'orders'}</span></div>
-          <div className="revenue-track" aria-hidden="true"><span style={{ width: `${total > 0 ? Math.min(100, Number(entry.total) / total * 100) : 0}%` }} /></div>
-        </div>)}</div>}
-    </div>
+    {slices.length === 0
+      ? <div className={`${card} p-6`}><h3 className="text-base font-semibold tracking-[-0.01em]">By payment method</h3><EmptyState className="mt-2" size="sm" variant="first-use" title="No payments recorded yet" description="Paid orders will appear here." /></div>
+      : <DonutChart title="By payment method" slices={slices} totalLabel={`Collected · ${summary.currency}`} format={plain} />}
   </section>
 }
 
@@ -66,12 +70,18 @@ export function Dashboard() {
     return () => { active = false }
   }, [])
 
-  return <div className="section-stack dashboard-page">
-    <div className="section-heading"><div><p className="eyebrow">PAYMENTS</p><h1>Dashboard</h1></div><p>See how much the restaurant has collected from recorded payments.</p></div>
-    <div className="dashboard-toolbar"><p>Totals use the final amount on each paid receipt, including discounts, service charge, and tax.</p><Button variant="secondary" isDisabled={loading} onPress={() => void refresh()}>Refresh totals</Button></div>
-    {loading && !summary && <div className="panel loading-panel" role="status">Loading revenue…</div>}
-    {error && <div className="customer-error" role="alert">{error}</div>}
+  return <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div><p className="text-[13px] text-fg-muted">Payments</p><h1 className={pageTitle}>Dashboard</h1><p className={pageLead}>See how much the restaurant has collected from recorded payments.</p></div>
+      <Button variant="secondary" leadingIcon={<RefreshCw />} loading={loading} onClick={() => void refresh()}>Refresh totals</Button>
+    </header>
+    <p className="-mt-2 text-[13px] leading-5 text-fg-muted">Totals use the final amount on each paid receipt, including discounts, service charge, and tax.</p>
+    {loading && !summary && <div className="grid gap-4" role="status" aria-label="Loading revenue">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((index) => <Skeleton key={index} shape="block" height={118} radius={20} />)}</div>
+      <Skeleton shape="block" height={240} radius={20} />
+    </div>}
+    {error && <AlertBanner variant="danger" title="Could not load the dashboard">{error}</AlertBanner>}
     {summary?.currencies.map((currency) => <CurrencyRevenue key={currency.currency} summary={currency} />)}
-    <p className="dashboard-footnote">Card and QR amounts reflect payments recorded by staff after manual verification. Different currencies are shown separately.</p>
+    <p className="text-xs leading-5 text-fg-subtle">Card and QR amounts reflect payments recorded by staff after manual verification. Different currencies are shown separately.</p>
   </div>
 }
