@@ -19,7 +19,11 @@ jobs:
           cache-dependency-path: backend-go/go.sum
       - run: sudo apt-get update && sudo apt-get install -y sqlite3
       - run: go build ./...
+      # The tests read the database from DATABASE_URL. On a laptop it comes from the git-ignored .env file,
+      # which does not exist on GitHub, so it is set here.
       - run: go test ./...
+        env:
+          DATABASE_URL: sqlite:storage/database.sqlite
 
   frontend:
     name: React lint and build
