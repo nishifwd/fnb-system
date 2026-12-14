@@ -70,7 +70,17 @@ export type AttendanceFlag = 'missing_clock_out' | 'long_shift' | 'very_short' |
 /** A planned shift. `work_date` is YYYY-MM-DD and the times are HH:MM, all on the shop's clock. Drafts have no `published_at`. */
 export type Shift = { id: number, employee_id: number, work_date: string, start_time: string, end_time: string, note: string | null, published_at: string | null }
 export type ShiftInput = { employee_id: number, work_date: string, start_time: string, end_time: string, note: string | null }
-export type RosterWeek = { week_start: string, dates: string[], employees: { id: number, name: string, position: string | null }[], shifts: Shift[], drafts: number }
+export type RosterLeave = { employee_id: number, start_date: string, end_date: string, leave_type: string }
+export type RosterWeek = { week_start: string, dates: string[], employees: { id: number, name: string, position: string | null }[], shifts: Shift[], drafts: number, leave: RosterLeave[] }
+
+export type LeaveType = { id: number, name: string, days_per_year: number | null, is_paid: boolean, is_active: boolean }
+export type LeaveTypeInput = { name: string, days_per_year: number | null, is_paid: boolean, is_active: boolean }
+export type LeaveStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
+export type LeaveRequest = { id: number, employee_id: number, employee_name: string, leave_type_id: number, leave_type: string, start_date: string, end_date: string, days: number, reason: string | null, status: LeaveStatus, decision_note: string | null, decided_at: string | null, created_at: string }
+export type LeaveBalance = { type: LeaveType, entitled: number | null, used: number, pending: number, remaining: number | null }
+export type MyLeave = { linked: boolean, name?: string, balances: LeaveBalance[], requests: LeaveRequest[] }
+export type LeaveInbox = { pending: LeaveRequest[], decided: LeaveRequest[] }
+export type LeaveRequestInput = { leave_type_id: number, start_date: string, end_date: string, days: number, reason: string | null }
 export type MyShifts = { linked: boolean, name?: string, shifts: Shift[] }
 export type AttendanceEntry = {
   id: number
@@ -423,6 +433,13 @@ export const api = {
   deleteShift: (id: number) => request<void>(`/hr/shifts/${id}`, 'DELETE'),
   publishRoster: (week: string) => request<{ published: number }>('/hr/roster/publish', 'POST', { week }),
   copyRoster: (fromWeek: string, toWeek: string) => request<{ created: number, skipped: number }>('/hr/roster/copy', 'POST', { from_week: fromWeek, to_week: toWeek }),
+  leaveInbox: () => request<LeaveInbox>('/hr/leave'),
+  decideLeave: (id: number, decision: 'approved' | 'rejected', note: string | null) => request<LeaveRequest>(`/hr/leave/${id}`, 'PUT', { decision, note }),
+  leaveTypes: () => request<LeaveType[]>('/hr/leave-types'),
+  saveLeaveType: (data: LeaveTypeInput, id?: number) => request<LeaveType>(id ? `/hr/leave-types/${id}` : '/hr/leave-types', id ? 'PUT' : 'POST', data),
+  myLeave: () => request<MyLeave>('/my/leave'),
+  requestLeave: (data: LeaveRequestInput) => request<LeaveRequest>('/my/leave', 'POST', data),
+  cancelLeave: (id: number) => request<void>(`/my/leave/${id}`, 'DELETE'),
   myShifts: () => request<MyShifts>('/my/shifts'),
   kioskDevices: () => request<KioskDevice[]>('/hr/kiosk-devices'),
   registerKioskDevice: (name: string) => request<{ device: KioskDevice, token: string }>('/hr/kiosk-devices', 'POST', { name }),

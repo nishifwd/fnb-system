@@ -34,15 +34,11 @@ export function HrRoster() {
   const [error, setError] = useState('')
   const [formError, setFormError] = useState('')
   const [message, setMessage] = useState('')
+  const [todayKey] = useState(() => toDateInput(new Date()))
 
-  const load = useCallback(async (target: string) => {
-    try {
-      setData(await api.roster(target))
-      setError('')
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not load the roster.')
-    }
-  }, [])
+  const load = useCallback((target: string) => api.roster(target)
+    .then((next) => { setData(next); setError('') })
+    .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Could not load the roster.')), [])
 
   useEffect(() => { void load(week) }, [load, week])
 
@@ -111,8 +107,7 @@ export function HrRoster() {
     setDraft({ id: shift.id, employeeId: shift.employee_id, employeeName, date: shift.work_date, start: shift.start_time, end: shift.end_time, note: shift.note ?? '' })
   }
 
-  const thisWeek = mondayOf(toDateInput(new Date()))
-  const todayKey = toDateInput(new Date())
+  const thisWeek = mondayOf(todayKey)
   const range = data ? `${dayMonth(data.dates[0])} – ${dayMonth(data.dates[6])} ${new Date(`${data.dates[6]}T12:00:00`).getFullYear()}` : ''
   const grid = 'grid-cols-[9rem_repeat(7,minmax(6.25rem,1fr))_3.75rem]'
 
@@ -162,6 +157,11 @@ export function HrRoster() {
               {employee.position && <p className="truncate text-xs text-fg-muted">{employee.position}</p>}
             </div>
             {data.dates.map((date) => <div key={date} role="cell" className={`grid content-start gap-1 px-1.5 py-1.5 ${date === todayKey ? 'bg-select-soft/40' : ''}`}>
+              {data.leave.filter((leave) => leave.employee_id === employee.id && leave.start_date <= date && leave.end_date >= date).map((leave) => <span
+                key={`${leave.start_date}-${leave.leave_type}`}
+                className="truncate rounded-[10px] bg-warning-soft px-2 py-1 text-xs font-medium leading-4 text-warning-text"
+                title={`${employee.name} is on ${leave.leave_type.toLowerCase()}`}
+              >{leave.leave_type}</span>)}
               {mine.filter((shift) => shift.work_date === date).map((shift) => <button
                 key={shift.id}
                 type="button"

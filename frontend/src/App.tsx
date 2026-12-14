@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { ArrowUpRight, KeyRound, CalendarClock, ChartNoAxesColumn, ChefHat, ClipboardList, ExternalLink, LayoutGrid, LogOut, MessageCircleQuestion, ReceiptText, Store, UtensilsCrossed, Armchair, Users, BriefcaseBusiness, CalendarDays } from 'lucide-react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { ArrowUpRight, KeyRound, CalendarClock, ChartNoAxesColumn, ChefHat, ClipboardList, ExternalLink, LayoutGrid, LogOut, MessageCircleQuestion, ReceiptText, Store, UtensilsCrossed, Armchair, Users, BriefcaseBusiness, CalendarDays, Palmtree } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Avatar } from './components/uistacks/avatar'
 import { Badge } from './components/uistacks/badge'
@@ -11,22 +11,25 @@ import { StatusIcon } from './components/uistacks/status-icon'
 import { card, pageLead, pageTitle } from './components/ui'
 import { api, ApiError, type Branding, type BusinessProfile, type DiningTable, type FloorArea, type FloorLayout, type MenuCategory, type MenuItem, type StaffUser } from './api'
 import { ChangePasswordSheet } from './components/ChangePasswordSheet'
-import { BusinessSettings } from './components/BusinessSettings'
-import { MenuManager } from './components/MenuManager'
-import { TableManager } from './components/TableManager'
 import { LoginScreen } from './components/LoginScreen'
-import { StaffManager } from './components/StaffManager'
-import { WaiterOrders } from './components/WaiterOrders'
-import { KitchenOrders } from './components/KitchenOrders'
-import { Billing } from './components/Billing'
-import { Dashboard } from './components/Dashboard'
-import { BookingsManager } from './components/BookingsManager'
-import { FaqManager } from './components/FaqManager'
-import { HrPage } from './components/HrPage'
-import { MyShifts } from './components/MyShifts'
 import { brandStyle } from './brand'
 
-type Section = 'overview' | 'dashboard' | 'business' | 'menu' | 'tables' | 'staff' | 'orders' | 'kitchen' | 'billing' | 'bookings' | 'faq' | 'hr' | 'myshifts'
+// Each staff screen is fetched the first time it is opened, so the app starts faster on a phone.
+const BusinessSettings = lazy(() => import('./components/BusinessSettings').then((module) => ({ default: module.BusinessSettings })))
+const MenuManager = lazy(() => import('./components/MenuManager').then((module) => ({ default: module.MenuManager })))
+const TableManager = lazy(() => import('./components/TableManager').then((module) => ({ default: module.TableManager })))
+const StaffManager = lazy(() => import('./components/StaffManager').then((module) => ({ default: module.StaffManager })))
+const WaiterOrders = lazy(() => import('./components/WaiterOrders').then((module) => ({ default: module.WaiterOrders })))
+const KitchenOrders = lazy(() => import('./components/KitchenOrders').then((module) => ({ default: module.KitchenOrders })))
+const Billing = lazy(() => import('./components/Billing').then((module) => ({ default: module.Billing })))
+const Dashboard = lazy(() => import('./components/Dashboard').then((module) => ({ default: module.Dashboard })))
+const BookingsManager = lazy(() => import('./components/BookingsManager').then((module) => ({ default: module.BookingsManager })))
+const FaqManager = lazy(() => import('./components/FaqManager').then((module) => ({ default: module.FaqManager })))
+const HrPage = lazy(() => import('./components/HrPage').then((module) => ({ default: module.HrPage })))
+const MyShifts = lazy(() => import('./components/MyShifts').then((module) => ({ default: module.MyShifts })))
+const MyLeave = lazy(() => import('./components/MyLeave').then((module) => ({ default: module.MyLeave })))
+
+type Section = 'overview' | 'dashboard' | 'business' | 'menu' | 'tables' | 'staff' | 'orders' | 'kitchen' | 'billing' | 'bookings' | 'faq' | 'hr' | 'myshifts' | 'myleave'
 type Snapshot = {
   business: BusinessProfile | null
   categories: MenuCategory[]
@@ -50,6 +53,7 @@ const navigation: { id: Section, label: string, icon: ReactNode }[] = [
   { id: 'faq', label: 'FAQ', icon: <MessageCircleQuestion /> },
   { id: 'hr', label: 'HR', icon: <BriefcaseBusiness /> },
   { id: 'myshifts', label: 'My shifts', icon: <CalendarDays /> },
+  { id: 'myleave', label: 'My leave', icon: <Palmtree /> },
 ]
 
 async function fetchSnapshot(): Promise<Snapshot> {
@@ -165,7 +169,7 @@ function App() {
 
   const canManage = user.role === 'owner' || user.role === 'manager'
   const visibleNavigation = navigation.filter((item) => {
-    if (item.id === 'myshifts') return true
+    if (item.id === 'myshifts' || item.id === 'myleave') return true
     if (item.id === 'staff') return user.role === 'owner'
     if (item.id === 'orders') return user.role !== 'kitchen'
     if (item.id === 'kitchen') return user.role !== 'waiter'
@@ -234,6 +238,7 @@ function App() {
             <EmptyState variant="error" title="Could not connect to the server" description={error} primaryAction={{ label: 'Try again', onClick: () => void retry() }} />
           )}
           {!loading && error && snapshot && <AlertBanner variant="danger" title="Something needs attention" className="mb-6">{error}</AlertBanner>}
+          <Suspense fallback={<div className={`${card} p-6 text-sm text-fg-muted`} role="status">Loading…</div>}>
           {!loading && snapshot && section === 'overview' && (
             <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
               <header className="flex flex-wrap items-end justify-between gap-4">
@@ -296,7 +301,9 @@ function App() {
           {!loading && user.role !== 'kitchen' && section === 'bookings' && <BookingsManager />}
           {!loading && canManage && section === 'faq' && <FaqManager />}
           {!loading && section === 'myshifts' && <MyShifts />}
+          {!loading && section === 'myleave' && <MyLeave />}
           {!loading && canManage && section === 'hr' && <HrPage isOwner={user.role === 'owner'} currency={snapshot?.business?.currency ?? 'MYR'} />}
+          </Suspense>
         </main>
       </div>
     </div>
