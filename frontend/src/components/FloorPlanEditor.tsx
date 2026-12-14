@@ -2,10 +2,8 @@ import { useRef, useState, type FormEvent, type PointerEvent } from 'react'
 import { ArrowDownRight, LayoutGrid, Pencil, Plus, QrCode, RotateCw, Trash2 } from 'lucide-react'
 import { tableName, type DiningTable, type FloorArea, type FloorLayout } from '../api'
 import { isPlaced, sortTables } from '../tables'
-import {
-  OrientationMarker, areaBounds, glyphRadius, glyphSurface, seatsLabel, tableFootprint,
-  type Bounds,
-} from './TableFloorParts'
+import { OrientationMarker } from './TableFloorParts'
+import { areaBounds, glyphRadius, glyphSurface, seatsLabel, tableFootprint, type Bounds } from '../tableFloor'
 import { Button } from './uistacks/button'
 import { EmptyState } from './uistacks/empty-state'
 import { IconButton } from './uistacks/icon-button'
@@ -277,7 +275,7 @@ export function FloorPlanEditor({
                         type="button"
                         key={table.id}
                         data-floor-table
-                        className={`absolute box-border flex cursor-grab touch-none select-none flex-col items-center justify-center border-2 text-[12px] font-bold shadow-[0_8px_16px_#314e3520] outline-none transition-colors active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-[var(--select)] focus-visible:ring-offset-2 ${glyphRadius[table.shape]} ${glyphSurface(selected)}`}
+                        className={`absolute box-border flex cursor-grab touch-none select-none flex-col items-center justify-center border-2 text-[12px] font-bold shadow-[0_2px_6px_#314e3524] outline-none transition-colors active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-[var(--select)] focus-visible:ring-offset-2 ${glyphRadius[table.shape]} ${glyphSurface(selected)}`}
                         style={{
                           width: footprint.width,
                           height: footprint.height,

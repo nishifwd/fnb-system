@@ -1,13 +1,15 @@
-import { StrictMode } from 'react'
+import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import './print.css'
-import App from './App.tsx'
-import { CustomerOrderPage } from './components/CustomerOrderPage.tsx'
-import { CustomerChatPage } from './components/CustomerChatPage.tsx'
-import { StorePage } from './components/StorePage.tsx'
-import { KioskPage } from './components/KioskPage.tsx'
 import { BrandingIcon } from './components/BrandingIcon'
+
+// Customers, the clock-in tablet and staff each get only their own part of the app.
+const App = lazy(() => import('./App.tsx'))
+const CustomerOrderPage = lazy(() => import('./components/CustomerOrderPage.tsx').then((module) => ({ default: module.CustomerOrderPage })))
+const CustomerChatPage = lazy(() => import('./components/CustomerChatPage.tsx').then((module) => ({ default: module.CustomerChatPage })))
+const StorePage = lazy(() => import('./components/StorePage.tsx').then((module) => ({ default: module.StorePage })))
+const KioskPage = lazy(() => import('./components/KioskPage.tsx').then((module) => ({ default: module.KioskPage })))
 
 const customerToken = window.location.pathname.match(/^\/order\/([^/]+)\/?$/)?.[1]
 const isChatPage = /^\/chat\/?$/.test(window.location.pathname)
@@ -22,5 +24,5 @@ const page = customerToken
     : isStorePage ? <StorePage /> : isKioskPage ? <KioskPage /> : <App />
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><BrandingIcon />{page}</StrictMode>,
+  <StrictMode><BrandingIcon /><Suspense fallback={null}>{page}</Suspense></StrictMode>,
 )

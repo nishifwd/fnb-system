@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { tableName } from '../api'
 import type { FloorLayout, FloorArea, ServiceTable } from '../api'
 import { isPlaced, sortTables } from '../tables'
-import { OrientationMarker, glyphRadius, glyphSurface, tableFootprint } from './TableFloorParts'
+import { OrientationMarker } from './TableFloorParts'
+import { glyphRadius, glyphSurface, tableFootprint } from '../tableFloor'
 import { Badge } from './uistacks/badge'
 import { Tabs } from './uistacks/tabs'
 
@@ -106,7 +107,7 @@ export function TablePicker({ tables, areas, layout, selectedId, onSelect }: Pro
                       aria-pressed={selected}
                       aria-label={`Select ${tableName(table.label)}, ${table.capacity} seats in ${area.name}, ${table.visit ? 'occupied' : 'free'}`}
                       onClick={() => onSelect(table.id)}
-                      className={`absolute box-border flex cursor-pointer select-none flex-col items-center justify-center border-2 text-[12px] font-bold shadow-[0_8px_16px_#314e3520] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--select)] focus-visible:ring-offset-2 ${glyphRadius[table.shape]} ${glyphSurface(selected)}`}
+                      className={`absolute box-border flex cursor-pointer select-none flex-col items-center justify-center border-2 text-[12px] font-bold shadow-[0_2px_6px_#314e3524] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--select)] focus-visible:ring-offset-2 ${glyphRadius[table.shape]} ${glyphSurface(selected)}`}
                       style={{ width: size.width, height: size.height, left: `min(${table.position_x}%, calc(100% - ${size.width}px))`, top: `min(${table.position_y}%, calc(100% - ${size.height}px))` }}
                     >
                       <OrientationMarker rotation={table.rotation} selected={selected} />

@@ -48,16 +48,18 @@ export function HrAttendance({ canManage }: { canManage: boolean }) {
   const [message, setMessage] = useState('')
   const isTablet = Boolean(localStorage.getItem(KIOSK_TOKEN_KEY))
 
-  const load = useCallback(async (day: string) => {
-    setEntries(null)
-    try {
-      setEntries((await api.attendance(day)).entries)
-      setError('')
-    } catch (caught) {
+  const load = useCallback((day: string) => api.attendance(day)
+    .then((result) => { setEntries(result.entries); setError('') })
+    .catch((caught: unknown) => {
       setEntries([])
       setError(caught instanceof Error ? caught.message : 'Could not load attendance.')
-    }
-  }, [])
+    }), [])
+
+  /** Changing the day clears the list first, so the old day is never shown under the new date. */
+  function changeDate(next: string) {
+    setEntries(null)
+    setDate(next)
+  }
 
   useEffect(() => { void load(date) }, [date, load])
   useEffect(() => {
@@ -128,10 +130,10 @@ export function HrAttendance({ canManage }: { canManage: boolean }) {
       <section className={`${card} overflow-hidden`} aria-label="Attendance">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
           <div className="flex items-center gap-1">
-            <IconButton aria-label="Previous day" variant="ghost" onClick={() => setDate((current) => shiftDay(current, -1))}><ChevronLeft /></IconButton>
-            <input type="date" aria-label="Day" value={date} max={today()} onChange={(event) => event.target.value && setDate(event.target.value)} className="h-9 rounded-[12px] bg-surface px-3 text-sm shadow-[var(--shadow-control)] outline-none focus-visible:shadow-[0_0_0_2px_var(--select)]" />
-            <IconButton aria-label="Next day" variant="ghost" disabled={date >= today()} onClick={() => setDate((current) => shiftDay(current, 1))}><ChevronRight /></IconButton>
-            {date !== today() && <Button size="sm" variant="ghost" onClick={() => setDate(today())}>Today</Button>}
+            <IconButton aria-label="Previous day" variant="ghost" onClick={() => changeDate(shiftDay(date, -1))}><ChevronLeft /></IconButton>
+            <input type="date" aria-label="Day" value={date} max={today()} onChange={(event) => event.target.value && changeDate(event.target.value)} className="h-9 rounded-[12px] bg-surface px-3 text-sm shadow-[var(--shadow-control)] outline-none focus-visible:shadow-[0_0_0_2px_var(--select)]" />
+            <IconButton aria-label="Next day" variant="ghost" disabled={date >= today()} onClick={() => changeDate(shiftDay(date, 1))}><ChevronRight /></IconButton>
+            {date !== today() && <Button size="sm" variant="ghost" onClick={() => changeDate(today())}>Today</Button>}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" leadingIcon={<MonitorSmartphone />} onClick={() => window.open('/kiosk', '_blank')}>Open clock-in screen</Button>

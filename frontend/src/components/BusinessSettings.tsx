@@ -76,6 +76,8 @@ function initialValues(profile: BusinessProfile | null): Values {
 function useObjectUrl(file: File | null) {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
+    // The effect owns an outside resource (a blob URL), so setting state here is on purpose.
+    /* oxlint-disable-next-line react/set-state-in-effect */
     if (!file) { setUrl(null); return }
     const next = URL.createObjectURL(file)
     setUrl(next)

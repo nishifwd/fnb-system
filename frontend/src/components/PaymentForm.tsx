@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Banknote, CreditCard, QrCode } from 'lucide-react'
 import type { StaffPaymentMethod } from '../api'
 import { Button } from './uistacks/button'
@@ -47,7 +47,9 @@ export function PaymentForm({ bill, subject, busy, error, onPreview, onRecord }:
   const [discount, setDiscount] = useState(bill.discount_amount)
   const [method, setMethod] = useState<StaffPaymentMethod>('cash')
   const [reference, setReference] = useState('')
-  const [verified, setVerified] = useState(false)
+  // Checked-the-payment applies to one total only; a different total means the guest has to be checked again.
+  const [verifiedTotal, setVerifiedTotal] = useState<string | null>(null)
+  const verified = verifiedTotal === bill.grand_total
   const [received, setReceived] = useState('')
   const [pending, setPending] = useState(false)
 
@@ -64,23 +66,20 @@ export function PaymentForm({ bill, subject, busy, error, onPreview, onRecord }:
   /** The last discount we asked the server about, so typing "5" and getting "5.00" back does not ask again. */
   const asked = useRef(appliedCents)
 
-  async function preview(value: string) {
+  const preview = useCallback(async (value: string) => {
     setPending(true)
     try { await previewRef.current(value) }
     catch { asked.current = appliedCents }
     finally { setPending(false) }
-  }
+  }, [appliedCents])
 
   useEffect(() => { asked.current = appliedCents }, [appliedCents])
-  // A different total means the guest has to be checked again.
-  useEffect(() => { setVerified(false) }, [bill.grand_total])
 
   useEffect(() => {
     if (discountError || typedCents === asked.current) return
     const timer = window.setTimeout(() => { asked.current = typedCents; void preview(discount) }, 500)
     return () => window.clearTimeout(timer)
-    // preview only reads refs and setters, so it is safe to leave out.
-  }, [discount, discountError, typedCents, appliedCents])
+  }, [discount, discountError, typedCents, preview])
 
   function choosePreset(percent: number) {
     const next = (subtotal * percent / 100).toFixed(2)
@@ -146,7 +145,7 @@ export function PaymentForm({ bill, subject, busy, error, onPreview, onRecord }:
       size="sm"
       layout="cards"
       value={method}
-      onValueChange={(next) => { setMethod(next as StaffPaymentMethod); setVerified(false) }}
+      onValueChange={(next) => { setMethod(next as StaffPaymentMethod); setVerifiedTotal(null) }}
       options={(Object.keys(methods) as StaffPaymentMethod[]).map((key) => ({
         value: key,
         label: <span className="flex items-center gap-2">{methods[key].icon}{methods[key].name}</span>,
@@ -175,7 +174,7 @@ export function PaymentForm({ bill, subject, busy, error, onPreview, onRecord }:
         : <p className="text-[13px] leading-5 text-fg-muted">Use your bank’s QR standee. An owner can upload it in Business settings to show it here.</p>)}
       <p className="text-sm leading-5"><strong className="font-medium">Ask the guest to pay {bill.currency} {bill.grand_total}.</strong> <span className="text-fg-muted">{method === 'card' ? 'Wait for the terminal to say approved.' : 'Look for the payment in your bank app.'}</span></p>
       <Input label="Reference (optional)" value={reference} onValueChange={setReference} maxLength={100} placeholder="From the terminal or bank app" />
-      <Switch checked={verified} onCheckedChange={setVerified} label="I checked the payment" description="Only switch on once you can see it went through." />
+      <Switch checked={verified} onCheckedChange={(on) => setVerifiedTotal(on ? bill.grand_total : null)} label="I checked the payment" description="Only switch on once you can see it went through." />
     </section>}
 
     <div className="sticky bottom-0 z-10 -mx-5 -mb-5 grid gap-2 border-t border-border bg-surface px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 sm:-mx-6 sm:px-6">

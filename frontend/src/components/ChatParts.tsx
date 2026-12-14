@@ -62,7 +62,7 @@ const assistantBubble = 'min-w-0 max-w-[min(calc(100%-2.25rem),34rem)] rounded-[
  */
 export function ChatLog({ chat, greeting, scroller, assistantName }: { chat: Chat, greeting: ReactNode, scroller?: RefObject<HTMLElement | null>, assistantName: string }) {
   const endRef = useRef<HTMLDivElement>(null)
-  const restored = useRef(chat.lines.length)
+  const [restored] = useState(chat.lines.length)
   const reduce = useReducedMotion()
 
   useEffect(() => {
@@ -77,7 +77,7 @@ export function ChatLog({ chat, greeting, scroller, assistantName }: { chat: Cha
         <div className={assistantBubble}>{greeting}</div>
       </AssistantRow>
       {chat.lines.map((line, index) => {
-        const animate = index >= restored.current
+        const animate = index >= restored
         if (line.role === 'user') {
           return <motion.div key={index} className="ml-auto min-w-0 max-w-[85%] whitespace-pre-wrap break-words rounded-[18px] rounded-br-[6px] bg-select px-3.5 py-2.5 text-[15px] leading-6 text-[var(--primary-fg)]"
             initial={animate && !reduce ? { opacity: 0, y: 6 } : false} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>

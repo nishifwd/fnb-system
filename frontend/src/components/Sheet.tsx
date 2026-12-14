@@ -55,7 +55,7 @@ export function Sheet({ open, title, description, onClose, children, footer, foc
       document.body.style.overflow = overflow
       previous?.focus?.({ preventScroll: true })
     }
-  }, [open])
+  }, [open, focusField])
 
   return createPortal(
     <AnimatePresence>

@@ -71,9 +71,7 @@ export function KioskPage() {
   useEffect(() => {
     if (!picked) return
     let active = true
-    setCameraFailed(false)
-    setFallbackPhoto(null)
-    if (!navigator.mediaDevices?.getUserMedia) { setCameraFailed(true); return }
+    if (!navigator.mediaDevices?.getUserMedia) return
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 } }, audio: false }).then((media) => {
       if (!active) { media.getTracks().forEach((track) => track.stop()); return }
       stream.current = media
@@ -192,7 +190,7 @@ export function KioskPage() {
                     <li key={person.id}>
                       <button
                         type="button"
-                        onClick={() => { setPicked(person); setPin(''); setError('') }}
+                        onClick={() => { setPicked(person); setPin(''); setError(''); setFallbackPhoto(null); setCameraFailed(!navigator.mediaDevices?.getUserMedia) }}
                         className={`${card} flex min-h-44 w-full flex-col items-center justify-center gap-3 p-4 text-center outline-none transition-[transform,box-shadow] active:scale-[0.98] focus-visible:shadow-[0_0_0_2px_var(--select)] motion-reduce:transition-none ${person.clocked_in ? 'shadow-[0_0_0_2px_color-mix(in_srgb,var(--select)_40%,transparent)]' : 'hover:shadow-[var(--shadow-card-hover,var(--shadow-card))]'}`}
                       >
                         <Avatar name={person.name} size="xl" status={person.clocked_in ? 'online' : undefined} />
