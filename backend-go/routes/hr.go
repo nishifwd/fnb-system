@@ -4,6 +4,7 @@ import (
 	"app/handlers/attendance"
 	"app/handlers/employees"
 	"app/handlers/kioskdevices"
+	"app/handlers/leave"
 	"app/handlers/myshifts"
 	"app/handlers/roster"
 	"app/support"
@@ -35,7 +36,16 @@ func hr(g Groups) {
 	g.HRView.Put("/hr/shifts/{shift}", roster.Update)
 	g.HRView.Delete("/hr/shifts/{shift}", roster.Destroy)
 
+	g.HRView.Get("/hr/leave", leave.Index)
+	g.HRView.Put("/hr/leave/{leaveRequest}", leave.Decide)
+	g.HRView.Get("/hr/leave-types", leave.TypesIndex)
+	g.HR.Post("/hr/leave-types", leave.TypeStore)
+	g.HR.Put("/hr/leave-types/{leaveType}", leave.TypeUpdate)
+
 	g.Auth.Get("/my/shifts", myshifts.Index)
+	g.Auth.Get("/my/leave", leave.Mine)
+	g.Auth.Post("/my/leave", leave.Create)
+	g.Auth.Delete("/my/leave/{leaveRequest}", leave.Cancel)
 
 	kiosk := g.Public.Middleware(support.Kiosk)
 	kiosk.Get("/kiosk/people", attendance.KioskPeople)

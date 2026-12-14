@@ -87,13 +87,50 @@ func Index(r *web.Request) *web.Response {
 		shifts = []models.Shift{}
 	}
 
+	leaveDays, err := weekLeave(r, monday)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return support.Data(map[string]any{
 		"week_start": monday.Format(time.DateOnly),
 		"dates":      weekDates(monday),
 		"employees":  people,
 		"shifts":     shifts,
 		"drafts":     drafts,
+		"leave":      leaveDays,
 	})
+}
+
+// OnLeave is approved leave that touches the week, shown on the grid so nobody plans a shift over it.
+type OnLeave struct {
+	EmployeeID int64  `json:"employee_id"`
+	StartDate  string `json:"start_date"`
+	EndDate    string `json:"end_date"`
+	LeaveType  string `json:"leave_type"`
+}
+
+func weekLeave(r *web.Request, monday time.Time) ([]OnLeave, error) {
+	requests, err := model.Query[models.LeaveRequest]().WhereEq("status", models.LeaveApproved).
+		WhereLe("start_date", monday.AddDate(0, 0, 6).Format(time.DateOnly)).WhereGe("end_date", monday.Format(time.DateOnly)).Get(r)
+	if err != nil {
+		return nil, err
+	}
+	types, err := model.Query[models.LeaveType]().Get(r)
+	if err != nil {
+		return nil, err
+	}
+	names := map[int64]string{}
+	for _, leaveType := range types {
+		names[leaveType.ID] = leaveType.Name
+	}
+
+	out := make([]OnLeave, 0, len(requests))
+	for _, request := range requests {
+		out = append(out, OnLeave{EmployeeID: request.EmployeeID, StartDate: request.StartDate, EndDate: request.EndDate, LeaveType: names[request.LeaveTypeID]})
+	}
+
+	return out, nil
 }
 
 type ShiftForm struct {
